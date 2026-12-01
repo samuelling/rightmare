@@ -43,12 +43,22 @@ Nothing is recorded, stored or uploaded from the microphone or from your own fil
 
 ## The dance
 
-Jan's idea. With **Dance** on (the default, next to the song menu in Listen mode), a song makes him step out of the frame: the canvas stops being a porthole and covers the page from the title down to the caption, the gilded ring shrinks back behind him as an empty frame, a chalk stick-figure body grows out from under the bust, and he dances for the length of the song. Stop, the end of the song, or turning Dance off puts him back. It works for Jan's songs and for your own files; not for the microphone.
+Jan's idea. With **Dance** on (the default, next to the song menu in Listen mode), a song lets him out. It works for Jan's songs and for your own files; not for the microphone. Stop, the end of the song, or turning Dance off puts him back in the frame.
+
+**Getting out** (about three seconds, `CRAWL` in `dance.js`): the light in the niche goes out. Something small comes up out of the dark in three lurches, on arms that are too long. A hand takes hold of the rim, then the other. He looks at you with his head on one side, then pulls himself through face first. The legs unfold out of the hole behind him and he lands on all fours while the frame shrinks away into the top corner. Then he stands up, slowly.
+
+**The dancing** is meant to be a creepy man dancing to music, not a happy one:
+
+- Slow things run on a four-beat cycle, so the beat only nudges him. The spine is in two halves, which lets a wave climb the body: hips, then ribs, then the head arriving last.
+- Six moves, eight beats each: a slink, a hip grind with one hand behind his head, a creep toward you with his head on one side and his hands up, a marionette fold with loose arms that arrive late, a spider squat looking up at you, and a sideways sidle with a wave running through his arms.
+- Now and then he sticks for half a beat and catches up, like film with frames missing, or his head twitches to one side. Every 32 beats the bust turns all the way round on its stick.
+- He smiles and does not blink.
 
 How it works (`dance.js`):
 
 - **The beat** is found once, when the song is decoded: a 100-per-second onset curve (rise in log energy, bass counted double), its autocorrelation for the tempo, a comb for the exact period and phase, then a walk along the song that lets each beat lean toward the nearest hit so a drifting band does not leave him off the beat by the end. Under 100 ms for a two-minute song.
-- **The body** is posed by hand every frame, flat in x and y. A move sets where the hips, hands and feet should be as a function of the beat count; elbows and knees come from two-bone reach, so the feet stay planted when he bounces. Six moves (fist pump, overhead wave, step-touch, air guitar, the monkey, headbang), eight beats each, and a full spin to close every sixteen. The head nods and turns with the move, and the bust leans a little further than the spine.
+- **The body** is a flat chalk stick figure placed by hand every frame from a "spec": where the hips, chest, hands and feet are. Elbows and knees come from two-bone reach, so feet stay planted and hands stay on the rim. The crawl, the landing and the dance are all specs, so one blends into the next.
+- **The frame** is still the page's SVG ring. While he is out the canvas covers the page from the title to the caption, see-through; script moves the ring, and the same numbers say where the hole is in the body's own units, which is how his hands find the rim.
 - **The camera** starts exactly where the porthole had him (same pixels, bigger canvas) and pulls back until the whole figure fits. Moves get bigger when the song is loud.
 
 ## The voice relay

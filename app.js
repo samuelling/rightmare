@@ -9,7 +9,7 @@ import SamJs from './vendor/sam.js?v=1';
 import './vendor/invisible-hands.js?v=1';
 import {parseUltraStar, layoutSong, samSing} from './karaoke.js?v=1';
 import {analyse, newState} from './listen.js?v=2';
-import {beatTrack, beatAt, makeDancer, DANCE_FIT} from './dance.js?v=1';
+import {beatTrack, beatAt, makeDancer, mixSpec, DANCE_FIT, CRAWL} from './dance.js?v=2';
 
 const QS = new URLSearchParams(location.search);
 const RELAY = (QS.get('relay') || 'https://rightmare-relay.samuelling.workers.dev').replace(/\/$/, '');
@@ -478,10 +478,10 @@ function liveShape() {
  live.aV.getFloatTimeDomainData(live.td); if (live.aS) live.aS.getFloatTimeDomainData(live.tdS);
  return analyse(live.td, ctx.sampleRate, live.st, live.aS ? live.tdS : null);
 }
-/* ------------------------------------------------------------------ the dance: he steps out of the frame */
-const dance = {k: 0, tgt: 0, bt: null, st: {}, clock: null, E: 0, lay: null, b: 0, free: 0}, dancer = makeDancer(THREE); scene.add(dancer.group);
-const NOD = {px: 0, py: 0, rz: 0, nod: 0, turn: 0, spin: 0}, camP = new THREE.Vector3(), camL = new THREE.Vector3(), camP2 = new THREE.Vector3(), camL2 = new THREE.Vector3();
-const beatCache = new WeakMap(), backOut = x => {x = clamp(x); const c = 1.70158; return 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2;};
+/* ------------------------------------------------------------------ the dance: he gets out of the frame */
+const dance = {tgt: 0, live: false, out: false, t: 0, x: 0, bt: null, st: {}, clock: null, E: 0, lay: null, b: 0, last: null, light: 1, ec: 0}, dancer = makeDancer(THREE); scene.add(dancer.group);
+const NOD = {px: 0, py: 0, rz: 0, sc: 1, nod: 0, turn: 0, spin: 0, grin: 0}, camP = new THREE.Vector3(), camL = new THREE.Vector3(), camP2 = new THREE.Vector3(), camL2 = new THREE.Vector3(), ray = new THREE.Vector3();
+const beatCache = new WeakMap(), ringEls = [...document.querySelectorAll('#tondo svg, #tondo .shade, #tondo .hole')], LIGHTS = [[key, 1.3], [rim, 0.7]];
 const danceOn = () => $('danceBtn').getAttribute('aria-pressed') === 'true';
 function beatsOf(buf) {
  if (!beatCache.has(buf)) {const ch = [buf.getChannelData(0)]; if (buf.numberOfChannels > 1) ch.push(buf.getChannelData(1)); let bt = null; try {bt = beatTrack(ch, buf.sampleRate);} catch {} beatCache.set(buf, bt);}
@@ -493,37 +493,51 @@ function danceLayout() {
  const w = st.width, h = Math.max(120, cp.top - st.top);
  Object.assign(canvas.style, {left: (st.left - td.left) + 'px', top: (st.top - td.top) + 'px', width: w + 'px', height: h + 'px'});
  const fr = document.querySelector('.frame').getBoundingClientRect(), keep = Math.min((fr.top - st.top) * 0.75, h * 0.2);        // leave the title alone if there is room
- dance.lay = {W: w, H: h, keep, hc: td.width * 0.83, dx: td.left + td.width / 2 - (st.left + w / 2), dy: td.top + td.height / 2 - (st.top + h / 2)};
+ const dx = td.left + td.width / 2 - (st.left + w / 2), dy = td.top + td.height / 2 - (st.top + h / 2), rs = 0.44, rr = td.width / 2 * rs;
+ // once he is out the frame hangs small in the top corner: tx, ty is how far it moves to get there
+ dance.lay = {W: w, H: h, S: td.width, keep, hc: td.width * 0.83, dx, dy, rs, tx: -dx - w / 2 + Math.max(0.2 * w, rr + 6), ty: -dy - h / 2 + keep + rr + 4};
  resize();
 }
-function danceEnter() {$('tondo').classList.add('out'); scene.background = null; renderer.setClearColor(0x000000, 0); dish.visible = false; dancer.group.visible = true; look.yawT = 0; danceLayout();}
+function danceEnter() {dance.out = true; $('tondo').classList.add('out'); scene.background = null; renderer.setClearColor(0x000000, 0); dish.visible = false; dancer.group.visible = true; dancer.reset(); look.yawT = 0; danceLayout();}
 function danceExit() {
- $('tondo').classList.remove('out'); canvas.style.left = canvas.style.top = canvas.style.width = canvas.style.height = ''; dance.lay = null; dance.bt = null;
- scene.background = BG; dish.visible = true; dancer.group.visible = false; resize(); if (cur) frameCam(cur);
+ dance.live = dance.out = false; dance.bt = null; dance.lay = null; dance.last = null; dance.t = dance.x = dance.ec = 0; Object.assign(NOD, {px: 0, py: 0, rz: 0, sc: 1, nod: 0, turn: 0, spin: 0, grin: 0});
+ $('tondo').classList.remove('out'); canvas.style.left = canvas.style.top = canvas.style.width = canvas.style.height = ''; ringEls.forEach(el => {el.style.transform = el.style.opacity = '';});
+ scene.background = BG; dish.visible = true; dancer.group.visible = false; danceLight(1); resize(); if (cur) frameCam(cur);
 }
+function danceLight(L) {dance.light = L; for (const [l, v] of LIGHTS) l.intensity = v * L; scene.environmentIntensity = L;}
 function frameCam(T) {camera.position.set(T.cam[0], T.cam[1] + 0.012, T.cam[2] + T.cam[3]); camera.lookAt(T.cam[0], T.cam[1], T.cam[2]);}
-function danceStart(bt, clock) {dance.bt = bt; dance.clock = clock; dance.st = {}; dance.tgt = 1;}
+function danceStart(bt, clock) {if (dance.live && dance.tgt) return; dance.bt = bt; dance.clock = clock; dance.st = {}; dance.tgt = 1; dance.live = true; dance.t = dance.x = 0; if (dance.out) dance.t = CRAWL.land;}
 addEventListener('resize', () => {if (dance.lay) danceLayout();});
+// a point on the canvas (pixels from its middle, y down) to the spot on the body's plane that it shows
+function onPlane(px, py, z, out) {const lay = dance.lay; ray.set(px / (lay.W / 2), -py / (lay.H / 2), 0.5).unproject(camera).sub(camera.position); const k = (z - camera.position.z) / ray.z; out.x = camera.position.x + ray.x * k; out.y = camera.position.y + ray.y * k; return out;}
+const hole = {x: 0, y: 0, r: 0.18}, hp = {x: 0, y: 0}, specA = {}, specB = {};
 // once a frame: where the bust goes, how the body stands, where the camera is. Returns the offsets the head and bust take.
 function danceTick(dt, T) {
- if (!dance.tgt && dance.k <= 0) return NOD;
- if (dance.tgt && !dance.lay) danceEnter();
- dance.k = clamp(dance.k + dt * (dance.tgt ? 1 / 1.15 : -1 / 0.75));
- if (!dance.tgt && dance.k <= 0) {danceExit(); return NOD;}
- const k = dance.k, e = smooth(k), g = backOut((k - 0.12) / 0.75), lay = dance.lay, c = T.cam, HT = Math.tan(rad(12));
+ if (!dance.live) return NOD;
+ const fit = dancer.fit, c = T.cam, HT = Math.tan(rad(12)), pv = T.pivotV; fit.ya = T.box.min.y + 0.02; fit.zb = (T.box.min.z + T.box.max.z) / 2; fit.sw = Math.min(0.15, T.box.max.x * 0.84);
+ if (dance.tgt) {dance.t += dt; if (dance.t >= CRAWL.dark && !dance.out) danceEnter();} else {dance.x += dt / 0.8; if (dance.x >= 1 || !dance.last) {danceExit(); return NOD;}}
+ const back = 1 - smooth(dance.x), t = dance.t, lay = dance.lay;
  dance.E += (clamp(live.st.level * 1.4) - dance.E) * (1 - Math.exp(-dt * 3));
  if (dance.tgt && dance.bt && dance.clock) dance.b = beatAt(dance.bt, dance.clock(), dance.st); else dance.b += dt * 2.2;
- const fit = dancer.fit; fit.ya = T.box.min.y + 0.02; fit.zb = (T.box.min.z + T.box.max.z) / 2; fit.sw = Math.min(0.15, T.box.max.x * 0.84);
- const r = dancer.update(dance.b, e * (0.55 + 0.6 * dance.E), g), pv = T.pivotV, ay = fit.ya - pv.y;      // ay: from the neck pivot down to where the spine joins
- const hop = dance.tgt ? 0.05 * Math.sin(Math.PI * k) : 0;
- NOD.px = r.cx - ay * r.sb; NOD.py = r.cy - ay * r.cb - pv.y + hop; NOD.rz = r.rz; NOD.nod = r.nod; NOD.turn = r.turn; NOD.spin = r.spin;
- dancer.group.position.y = hop;
- // camera: from exactly where the porthole had him, out to where the whole figure fits
- const s = lay.H / lay.hc, ppu = lay.hc / (2 * c[3] * HT), top = T.box.max.y + 0.06, mid = (top + r.ground) / 2;
- camL.set(c[0] - lay.dx / ppu, c[1] + lay.dy / ppu, c[2]); camP.set(camL.x, camL.y + 0.012 * s, c[2] + c[3] * s);
- const He = lay.H - lay.keep, dd = Math.max(DANCE_FIT.h, top - r.ground + 0.12, DANCE_FIT.w / (lay.W / He)) / (2 * HT) * (lay.H / He), up = lay.keep / 2 / (lay.H / (2 * dd * HT));
- camL2.set(0, mid + up, fit.zb); camP2.set(0, mid + up + 0.03, fit.zb + dd);
- camera.position.lerpVectors(camP, camP2, e); camL.lerp(camL2, e); camera.lookAt(camL);
+ let spec;
+ if (dance.out) {
+  // camera: from exactly where the porthole had him, out to where the whole figure fits; the frame shrinks into the corner as it goes
+  const e = dance.ec = smooth((t - CRAWL.letGo) / (CRAWL.land - CRAWL.letGo)) * back, ground = dancer.ground();
+  const s = lay.H / lay.hc, ppu = lay.hc / (2 * c[3] * HT), top = T.box.max.y + 0.06, mid = (top + ground) / 2;
+  camL.set(c[0] - lay.dx / ppu, c[1] + lay.dy / ppu, c[2]); camP.set(camL.x, camL.y + 0.012 * s, c[2] + c[3] * s);
+  const He = lay.H - lay.keep, dd = Math.max(DANCE_FIT.h, top - ground + 0.12, DANCE_FIT.w / (lay.W / He)) / (2 * HT) * (lay.H / He), up = lay.keep / 2 / (lay.H / (2 * dd * HT));
+  camL2.set(0, mid + up, fit.zb); camP2.set(0, mid + up + 0.03, fit.zb + dd);
+  camera.position.lerpVectors(camP, camP2, e); camL.lerp(camL2, e); camera.lookAt(camL); camera.updateMatrixWorld();
+  const rs = 1 + (lay.rs - 1) * e, rx = lay.tx * e, ry = lay.ty * e, tf = `translate(${rx.toFixed(1)}px,${ry.toFixed(1)}px) scale(${rs.toFixed(4)})`;
+  ringEls.forEach(el => {el.style.transform = tf; el.style.opacity = 1 - 0.4 * e;});
+  onPlane(lay.dx + rx, lay.dy + ry, fit.zb, hp); hole.x = hp.x; hole.y = hp.y; onPlane(lay.dx + rx + 0.415 * lay.S * rs, lay.dy + ry, fit.zb, hp); hole.r = Math.abs(hp.x - hole.x);
+ }
+ if (!dance.tgt) {spec = mixSpec(dance.last, dancer.rest(Object.assign(specB, dance.last, {roll: 0, nod: 0, turn: 0, spin: 0, sc: 1, zoom: 1, grin: 0, limp: 0, shade: 1, thick: 1})), smooth(dance.x), specA); danceLight(dance.light + (1 - dance.light) * smooth(dance.x));}
+ else if (t < CRAWL.land) {spec = dancer.crawl(t, hole, dancer.crouch()); danceLight(spec.light);}
+ else {const amp = 0.6 + 0.55 * dance.E, r = smooth((t - CRAWL.land) / (CRAWL.rise - CRAWL.land)); spec = dancer.pose(dance.b, amp); if (r < 1) spec = mixSpec(dancer.crouch(), spec, r, specA); danceLight(1);}
+ if (dance.tgt) dance.last = Object.assign(dance.last || {}, spec);
+ const r = dancer.draw(spec, dt), ay = fit.ya - pv.y;      // ay: from the neck pivot down to where the spine joins
+ NOD.sc = r.sc; NOD.px = r.cx - ay * r.sb * r.sc; NOD.py = r.cy - ay * r.cb * r.sc - pv.y; NOD.rz = r.rz; NOD.nod = r.nod; NOD.turn = r.turn; NOD.spin = r.spin; NOD.grin = r.grin;
  return NOD;
 }
 
@@ -787,6 +801,8 @@ renderer.setAnimationLoop(() => {
   if (after.t > 0) {after.t -= dt; tgt.wide += smooth(after.t / 0.5) * smooth((1.6 - after.t) / 0.35) * (0.55 + 0.6 * p);}   // he is pleased with himself
   if (!STILL) {emote.nextYawn -= dt; if (emote.nextYawn < 0) {emote.nextYawn = 22 + Math.random() * 30; if (Math.random() < 0.6) emote.yawn = 2.6; else emote.grin = 2.4;}}
  }
+ const D = danceTick(dt, T);
+ if (D.grin > 0) {tgt.wide += 0.5 * D.grin; tgt.brows += 0.3 * D.grin; blink.next = Math.max(blink.next, 1.2);}       // out of the frame he smiles and does not blink
  if (emote.yawn > 0) {emote.yawn -= dt; const u = 1 - emote.yawn / 2.6, e = Math.sin(Math.PI * clamp(u)) ** 1.5; tgt.open += e * G * 0.95; tgt.brows += e * 0.3; head.nodT = -6 * e;}
  if (emote.grin > 0) {emote.grin -= dt; const u = 1 - emote.grin / 2.4, e = smooth(u / 0.3) * smooth((1 - u) / 0.3); tgt.wide += e * (0.9 + 0.7 * p);}
  if (!STILL && !HOLD) lifeTick(dt, p, tw, !sp, T);
@@ -804,11 +820,11 @@ renderer.setAnimationLoop(() => {
  const hr = 1 - Math.exp(-dt * (head.snap > 0 ? 34 : 7)); head.snap -= dt;
  head.nod += (head.nodT - head.nod) * hr; head.turn += (head.turnT - head.turn) * hr; head.tilt += (head.tiltT - head.tilt) * hr;
  const sway = STILL ? 0 : 1, jit = talking * p * tw;
- const LM = life.move, D = danceTick(dt, T);
+ const LM = life.move;
  eH.set(rad(head.nod + D.nod + LM.nod * sway + Math.sin(tAll * 0.7) * 0.9 * sway + Math.sin(tAll * 31) * 0.5 * jit - 1.5), rad(head.turn + D.turn + LM.turn * sway + Math.sin(tAll * 0.43) * 1.8 * sway + look.x * 3 * sway), rad(head.tilt + LM.tilt * sway + Math.sin(tAll * 0.31) * 1.0 * sway + Math.sin(tAll * 37) * 0.4 * jit), 'YXZ');
  qH.setFromEuler(eH); U.q.value.set(qH.x, qH.y, qH.z, qH.w);
  look.idle += dt; if (look.drag == null && look.idle > 3) look.yawT *= Math.exp(-dt * 1.2);
- look.yaw += (look.yawT - look.yaw) * (1 - Math.exp(-dt * 8)); T.spin.rotation.y = rad(look.yaw + D.spin); T.spin.rotation.z = D.rz; T.spin.position.set(T.pivotV.x + D.px, T.pivotV.y + D.py, T.pivotV.z);
+ look.yaw += (look.yawT - look.yaw) * (1 - Math.exp(-dt * 8)); T.spin.rotation.y = rad(look.yaw + D.spin); T.spin.rotation.z = D.rz; T.spin.scale.setScalar(D.sc); T.spin.position.set(T.pivotV.x + D.px, T.pivotV.y + D.py, T.pivotV.z);
 
  // eyes: on you, until he gets loud
  const roll = talking * shout * p; gaze.roll += (roll - gaze.roll) * (1 - Math.exp(-dt * 6));
@@ -824,7 +840,7 @@ renderer.setAnimationLoop(() => {
  const stretch = 0.034 * clamp(Wt.open, 0, 2);
  T.cav.scale.set(0.036, 0.042 + stretch * 0.5, 0.046); tmp.copy(T.cavC); tmp.y -= stretch * 0.5; T.cav.position.copy(tmp.sub(T.pivotV).applyQuaternion(qH).add(T.pivotV)); T.cav.quaternion.copy(qH);
  T.cav.material.color.setRGB(0.05 + glow * 5.5, 0.006 + glow * 1.25, 0.004 + glow * 0.16);
- tmp.copy(T.mouthC); tmp.y -= 0.004; tmp.z += 0.012; tmp.sub(T.pivotV).applyQuaternion(qH).applyAxisAngle(YA, rad(look.yaw + D.spin)).add(T.pivotV); tmp.x += D.px; tmp.y += D.py;
+ tmp.copy(T.mouthC); tmp.y -= 0.004; tmp.z += 0.012; tmp.sub(T.pivotV).applyQuaternion(qH).applyAxisAngle(YA, rad(look.yaw + D.spin)).multiplyScalar(D.sc).add(T.pivotV); tmp.x += D.px; tmp.y += D.py;
  throat.position.copy(tmp); throat.intensity = glow * 0.07;
  under.intensity = (talking * 0.2 + openAmt * 0.25) * p * (glowV() / 100) * fl * 0.1;
  dishMat.emissive.setRGB(0.5, 0.04, 0.015).multiplyScalar(glow * 0.012);

@@ -26,12 +26,9 @@ h1{flex:none;font-size:clamp(22px,6.4vw,44px);letter-spacing:.34em;text-indent:.
 @supports (width:1cqh){.tondo{width:min(100cqw,100cqh,540px)}}
 .tondo canvas{position:absolute;left:8.5%;top:8.5%;width:83%;height:83%;border-radius:50%;display:block;background:#0a0d18;touch-action:pan-y;cursor:grab}
 .tondo canvas:active{cursor:grabbing}
-/* the dance: he leaves the frame. The canvas grows to cover the top of the page (sized in script), the empty frame shrinks back behind him */
-.tondo .hole{position:absolute;left:8.5%;top:8.5%;width:83%;height:83%;border-radius:50%;background:radial-gradient(circle at 50% 42%,#101a3c,#070910 72%);pointer-events:none}
-.tondo svg,.tondo .shade,.tondo .hole{transition:transform .9s cubic-bezier(.3,.7,.3,1),opacity .9s}
+/* the dance: he gets out of the frame. The canvas grows to cover the top of the page and the frame is moved about by script */
+.tondo .hole{position:absolute;left:8.5%;top:8.5%;width:83%;height:83%;border-radius:50%;background:radial-gradient(circle at 50% 40%,#0b1126,#05060c 70%);pointer-events:none}
 .tondo.out canvas{border-radius:0;background:transparent;z-index:5;pointer-events:none}
-.tondo.out svg,.tondo.out .shade{transform:scale(.62);opacity:.55}
-.tondo.out .hole{transform:scale(.62);opacity:.7}
 .hearRow{display:flex;gap:6px}
 .hearRow select{flex:1;min-width:0}
 .toggle{flex:none;font:600 11px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--dim);background:var(--pit);border:1px solid var(--line);border-radius:10px;padding:0 11px;cursor:pointer}
@@ -180,6 +177,6 @@ footer a{color:var(--gold)}
   The head is a sculpt of Sam Ling, built from video in <a href="https://linglab.org/scultera/">Scultera</a>; the four takes are its four attempts, worst to least bad. The mouth shapes are real frames from those videos (his yawn, his grin) pushed past where his face stopped. The default voice is SAM, a 1982 home-computer speech synthesizer (JavaScript port by Christian Schiffler); no voice here is Sam's own. In Sing mode SAM sings old public-domain songs from UltraStar karaoke files, or you can load your own; your files never leave your device. In Listen mode he lip-syncs to your microphone or to a song you choose; the sound is analysed in your browser and is not recorded or sent anywhere. He did not say whatever you just typed. <a href="https://linglab.org/scultera/#why">Why is this happening?</a>
  </footer>
 </main>
-<script type="module" src="./app.js?v=15"></script>
+<script type="module" src="./app.js?v=16"></script>
 </body>
 </html>
