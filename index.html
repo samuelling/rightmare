@@ -45,6 +45,12 @@ textarea{font:18px/1.3 var(--serif);height:88px;resize:none;flex:1;min-width:0}
 .composer{flex:none}
 .composer h2{margin:4px 0 7px}
 .say{display:flex;gap:8px;align-items:stretch}
+.field{position:relative;flex:1;min-width:0;display:flex}
+/* a blinking cursor in the empty box, so it is obvious where to type; the real one takes over once you tap in */
+.caret{display:none;position:absolute;left:11px;top:12px;width:2px;height:22px;background:var(--gold);border-radius:1px;pointer-events:none;animation:blink 1.06s steps(1) infinite}
+.field textarea:placeholder-shown:not(:focus)+.caret{display:block}
+.field textarea:placeholder-shown:not(:focus){text-indent:5px}
+@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
 .chips button,.ghost{font:12.5px var(--sans);color:var(--dim);background:transparent;border:1px solid var(--line);border-radius:999px;padding:6px 11px;cursor:pointer}
@@ -67,7 +73,7 @@ summary{font:600 11px/1 var(--sans);letter-spacing:.18em;text-transform:uppercas
 .seg button[aria-pressed=true]{background:#2a1f12;color:var(--bone)}
 footer{margin-top:26px;border-top:1px solid var(--line);padding-top:14px;font:12.5px/1.5 var(--sans);color:var(--dim)}
 footer a{color:var(--gold)}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}.caret{animation:none}}
 </style>
 </head>
 <body>
@@ -99,7 +105,7 @@ footer a{color:var(--gold)}
  <section class="composer">
   <h2><b>1</b> What he says</h2>
   <div class="say">
-   <textarea id="text" maxlength="240" enterkeyhint="go" placeholder="Type something for him to say…" aria-label="What the bust says"></textarea>
+   <div class="field"><textarea id="text" maxlength="240" enterkeyhint="go" placeholder="Type something for him to say…" aria-label="What the bust says"></textarea><span class="caret" aria-hidden="true"></span></div>
    <button class="go" id="go">Speak</button>
   </div>
   <div class="row"><div class="chips" id="lines"></div><span class="count" id="count">0 / 240</span></div>
@@ -139,6 +145,6 @@ footer a{color:var(--gold)}
   The head is a sculpt of Sam Ling, built from video in <a href="https://linglab.org/scultera/">Scultera</a>; the four takes are its four attempts, worst to least bad. The mouth shapes are real frames from those videos (his yawn, his grin) pushed past where his face stopped. The default voice is SAM, a 1982 home-computer speech synthesizer (JavaScript port by Christian Schiffler); no voice here is Sam's own. He did not say whatever you just typed. <a href="https://linglab.org/scultera/#why">Why is this happening?</a>
  </footer>
 </main>
-<script type="module" src="./app.js?v=7"></script>
+<script type="module" src="./app.js?v=8"></script>
 </body>
 </html>

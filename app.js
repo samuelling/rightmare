@@ -584,6 +584,7 @@ $('voice').addEventListener('change', () => {store.set('voice2', $('voice').valu
 if ('speechSynthesis' in window) {loadDeviceVoices(); speechSynthesis.addEventListener('voiceschanged', loadDeviceVoices);}
 fetchEleven();
 $('text').value = QS.get('say') || ''; count();
+if (!QS.has('say') && matchMedia('(hover: hover) and (pointer: fine)').matches) $('text').focus({preventScroll: true});   // on a computer, start with the real cursor in the box
 chooseTake(+(QS.get('take') || store.get('take') || 4));
 let fpsN = 0, fpsT = performance.now(); (function tick() {fpsN++; requestAnimationFrame(tick);})();
 window.RM = {samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
