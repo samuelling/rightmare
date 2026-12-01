@@ -142,7 +142,7 @@ async function buildTake(T) {
 }
 
 /* ------------------------------------------------------------------ pose engine */
-const POSE_NAMES = ['open', 'wide', 'round', 'press', 'smile', 'laugh', 'brows', 'blink', 'frown'];
+const POSE_NAMES = ['open', 'wide', 'round', 'press', 'smile', 'laugh', 'brows', 'blink', 'frown', 'squint'];
 const Wt = Object.fromEntries(POSE_NAMES.map(n => [n, 0]));   // smoothed weights
 let cur = null;                                                  // current take
 const infBuf = new Float32Array(32), jawBuf = [0, 0, 0];
@@ -482,8 +482,8 @@ async function chooseTake(id) {
 }
 
 /* ------------------------------------------------------------------ pointer: turn him, and he watches you */
-const look = {x: 0, y: 0, yaw: 0, yawT: 0, drag: null, idle: 9};
-addEventListener('pointermove', e => {const r = canvas.getBoundingClientRect(); look.x = clamp(((e.clientX - r.left) / r.width - 0.5) * 2, -2.5, 2.5); look.y = clamp(((e.clientY - r.top) / r.height - 0.5) * 2, -2.5, 2.5);
+const look = {x: 0, y: 0, yaw: 0, yawT: 0, drag: null, idle: 9, moved: -99};
+addEventListener('pointermove', e => {look.moved = tAll; const r = canvas.getBoundingClientRect(); look.x = clamp(((e.clientX - r.left) / r.width - 0.5) * 2, -2.5, 2.5); look.y = clamp(((e.clientY - r.top) / r.height - 0.5) * 2, -2.5, 2.5);
  if (look.drag != null) {look.yawT = clamp(look.yawT + (e.clientX - look.drag) * 0.45, -85, 85); look.drag = e.clientX; look.idle = 0;}}, {passive: true});
 canvas.addEventListener('pointerdown', e => {look.drag = e.clientX; look.idle = 0;});
 addEventListener('pointerup', () => {look.drag = null;}); addEventListener('pointercancel', () => {look.drag = null;});
@@ -494,7 +494,88 @@ addEventListener('resize', resize); new ResizeObserver(resize).observe(canvas); 
 let visible = true; new IntersectionObserver(e => {visible = e[0].isIntersecting;}, {rootMargin: '150px'}).observe(canvas);
 const head = {nod: 0, turn: 0, tilt: 0, nodT: 0, turnT: 0, tiltT: 0, snap: 0}, gaze = {yaw: 0, pitch: 0, roll: 0};
 const qH = new THREE.Quaternion(), eH = new THREE.Euler(), qx = new THREE.Quaternion(), qy = new THREE.Quaternion(), XA = new THREE.Vector3(1, 0, 0), YA = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3();
-const blink = {t: -1, next: 2.5}, STILL = QS.has('still'), HOLD = QS.get('pose');
+const blink = {t: -1, next: 2.5, dur: 0.2, amp: 1}, STILL = QS.has('still'), HOLD = QS.get('pose');
+/* idle life: what he does while nobody is making him talk. Nothing big; just enough that he is never quite still. */
+const rnd = (a, b) => a + Math.random() * (b - a), pick = o => {let r = Math.random() * Object.values(o).reduce((a, b) => a + b, 0); for (const k in o) if ((r -= o[k]) < 0) return k; return Object.keys(o)[0];};
+const life = {
+ sac: {yaw: 0, pitch: 0, yawT: 0, pitchT: 0, next: 1, back: 0},   // where his eyes go when they leave you
+ stare: 0,                                                         // seconds of not blinking and not looking away
+ micro: [],                                                        // brief flickers of expression
+ nextMicro: rnd(1.5, 4),
+ move: {turn: 0, tilt: 0, nod: 0, turnT: 0, tiltT: 0, nodT: 0, next: rnd(2, 5), rate: 1.5},
+ nextJolt: rnd(18, 40),
+};
+function microFlick(name, w, a, h, r) {life.micro.push({name, w, a, h, r, t: 0});}
+function lifeTick(dt, p, tw, idle, T) {
+ const lv = 0.75 + 0.9 * p;                                     // possession makes him busier
+ // eyes: tiny drifts around you, now and then a glance away and back, sometimes a long stare
+ const S_ = life.sac; S_.next -= dt * (idle ? 1 : 0.35);
+ if (life.stare > 0) {life.stare -= dt; S_.yawT = S_.pitchT = 0; if (life.stare <= 0) {blink.t = 0; blink.dur = 0.55; blink.amp = 1; blink.next = rnd(1.5, 3);}}
+ else if (S_.back > 0) {S_.back -= dt; if (S_.back <= 0) {S_.yawT = rnd(-1, 1); S_.pitchT = rnd(-0.8, 0.8); S_.next = rnd(0.5, 1.6);}}
+ else if (S_.next < 0) {
+  const still = tAll - look.moved > 1.2;
+  const kind = idle ? pick({micro: 6, away: still ? 2.2 : 0.8, down: still ? 1 : 0.3, stare: 0.1 * lv}) : 'micro';
+  if (kind === 'micro') {S_.yawT = rnd(-1.6, 1.6); S_.pitchT = rnd(-1.2, 1.2); S_.next = rnd(0.35, 1.8);}
+  else if (kind === 'stare') {life.stare = rnd(6, 10); blink.next = 99;}
+  else {
+   S_.yawT = (Math.random() < 0.5 ? -1 : 1) * rnd(kind === 'away' ? 9 : 2, kind === 'away' ? 24 : 7);
+   S_.pitchT = kind === 'down' ? rnd(-12, -7) : rnd(-5, 7);
+   S_.back = rnd(0.35, 1.4) * (kind === 'down' ? 1.4 : 1);
+   if (Math.random() < 0.45 && blink.t < 0) {blink.t = 0; blink.dur = 0.16; blink.amp = 1;}   // a glance often comes with a blink
+  }
+ }
+ const sr = 1 - Math.exp(-dt * 38); S_.yaw += (S_.yawT - S_.yaw) * sr; S_.pitch += (S_.pitchT - S_.pitch) * sr;   // saccades are fast
+
+ // head: settles into a new slightly-off position every few seconds, slowly, then holds
+ const M = life.move; M.next -= dt;
+ if (M.next < 0 && idle) {
+  M.turnT = rnd(-5, 5) * (0.6 + 0.6 * tw); M.tiltT = rnd(-4, 4) * (0.6 + 0.6 * tw); M.nodT = rnd(-2.5, 2);
+  M.rate = Math.random() < 0.15 * lv ? rnd(5, 8) : rnd(0.8, 2);                     // now and then the move is a little too quick
+  M.next = rnd(2.5, 7) / lv;
+ }
+ if (!idle) {M.turnT *= 0.98; M.tiltT *= 0.98; M.nodT *= 0.98;}
+ const mr = 1 - Math.exp(-dt * M.rate); M.turn += (M.turnT - M.turn) * mr; M.tilt += (M.tiltT - M.tilt) * mr; M.nod += (M.nodT - M.nod) * mr;
+
+ // a rare tic: a tiny jerk of the head that comes back at once
+ life.nextJolt -= dt * lv * (0.4 + tw);
+ if (life.nextJolt < 0 && idle) {life.nextJolt = rnd(15, 40); head.snap = 0.11; if (Math.random() < 0.5) head.tiltT = (Math.random() < 0.5 ? -1 : 1) * rnd(1.2, 3) * tw; else head.turnT = (Math.random() < 0.5 ? -1 : 1) * rnd(1.2, 2.8) * tw;
+  if (Math.random() < 0.5) microFlick('brows', rnd(0.15, 0.3), 0.05, 0.08, 0.3);}
+
+ // micro-expressions. Small enough that you are not sure you saw them; natural in shape (quick on, slow off, the parts of
+ // the face that go together going together); wrong in when they come, how long they stay, and what they are paired with.
+ life.nextMicro -= dt * lv;
+ if (life.nextMicro < 0 && idle && !emote.yawn && !emote.grin) {
+  life.nextMicro = rnd(1.8, 5.5);
+  const odd = Math.random() < 0.12 + 0.3 * p;                    // possession does not make them bigger, it makes them wrong
+  const smileP = T.lib.smile ? 'smile' : 'wide', sq = T.lib.squint ? ['squint', 1] : ['blink', 0.45];
+  const k = pick({brow: 3, corner: 2.4, lips: 2, part: 1.4, knit: 1.3, lids: 1.4, creep: 0.7, echo: 0.5, flash: 0.35 + 0.5 * p});
+  if (k === 'brow') microFlick('brows', rnd(0.1, 0.26), rnd(0.07, 0.14), rnd(0.05, 0.35), rnd(0.3, 0.7));                    // a brow flick, as when someone recognises you
+  else if (k === 'corner') {                                                                                                // the corners of the mouth, barely
+   const w = rnd(0.07, 0.17); microFlick(smileP, w, rnd(0.12, 0.3), rnd(0.1, 0.5), rnd(0.5, 1.1));
+   if (!odd) microFlick(sq[0], rnd(0.1, 0.2) * sq[1], 0.2, 0.3, 0.7);                                                        // a real smile reaches the eyes...
+   else microFlick('frown', w * 0.9, 0.3, 0.4, 0.9);                                                                         // ...this one meets a frown instead
+  }
+  else if (k === 'lips') {microFlick('press', rnd(0.14, 0.3), 0.09, rnd(0.15, 0.4), 0.35); if (Math.random() < 0.35) life.micro.push({name: 'press', w: 0.22, a: 0.07, h: 0.1, r: 0.25, t: -0.55});}   // lips press, a swallow
+  else if (k === 'part') {microFlick('open', rnd(0.035, 0.085), rnd(0.3, 0.6), odd ? rnd(2.5, 5) : rnd(0.5, 1.4), rnd(0.35, 0.7)); microFlick('brows', 0.08, 0.3, 0.4, 0.6);}   // he almost says something (and sometimes stays that way)
+  else if (k === 'knit') microFlick('frown', rnd(0.1, 0.22), rnd(0.1, 0.2), rnd(0.15, 0.5), rnd(0.4, 0.8));
+  else if (k === 'lids') microFlick(sq[0], rnd(0.14, 0.3) * sq[1], rnd(0.12, 0.25), rnd(0.3, 1.2), 0.5);                      // the lower lids tighten: he is looking harder
+  else if (k === 'creep') {microFlick(smileP, rnd(0.1, 0.19), rnd(3, 5.5), rnd(1.5, 4), rnd(0.25, 0.6)); life.nextMicro += 4;}   // a smile that arrives too slowly to see arriving, then drops
+  else if (k === 'echo') {const w = rnd(0.12, 0.2), g = rnd(0.7, 1.1); for (let j = 0; j < (odd ? 3 : 2); j++) life.micro.push({name: 'brows', w, a: 0.08, h: 0.06, r: 0.3, t: -j * g});}   // the same flick again, exactly the same
+  else microFlick(Math.random() < 0.5 ? 'laugh' : smileP, rnd(0.12, 0.22), 0.03, 0.05, 0.1);                                 // a twelfth of a second of something else
+ }
+ // muscle tone: nothing on a living face holds perfectly still, and neither does his
+ if (idle) {
+  tgt.smile = (tgt.smile || 0) + 0.035 * Math.sin(tAll * 0.23 + 1.3) * Math.sin(tAll * 0.071);
+  tgt.brows = (tgt.brows || 0) + 0.04 * Math.sin(tAll * 0.17) * Math.sin(tAll * 0.053 + 2);
+  tgt.open += 0.012 * Math.max(0, Math.sin(tAll * 0.7 - 0.6));                                                               // breath, in step with the sway of his head
+ }
+ for (let i = life.micro.length - 1; i >= 0; i--) {
+  const m = life.micro[i]; m.t += dt; const {a, h, r} = m; if (m.t < 0) continue;
+  const e = m.t < a ? smooth(m.t / a) : m.t < a + h ? 1 : (1 - smooth((m.t - a - h) / r)) ** 1.6;
+  if (m.t > a + h + r) {life.micro.splice(i, 1); continue;}
+  tgt[m.name] = (tgt[m.name] || 0) + m.w * e;
+ }
+}
 const clock = new THREE.Clock(); let tAll = 0;
 const tgt = {};
 renderer.setAnimationLoop(() => {
@@ -533,9 +614,12 @@ renderer.setAnimationLoop(() => {
  }
  if (emote.yawn > 0) {emote.yawn -= dt; const u = 1 - emote.yawn / 2.6, e = Math.sin(Math.PI * clamp(u)) ** 1.5; tgt.open += e * G * 0.95; tgt.brows += e * 0.3; head.nodT = -6 * e;}
  if (emote.grin > 0) {emote.grin -= dt; const u = 1 - emote.grin / 2.4, e = smooth(u / 0.3) * smooth((1 - u) / 0.3); tgt.wide += e * (0.9 + 0.7 * p);}
+ if (!STILL && !HOLD) lifeTick(dt, p, tw, !sp, T);
  tgt.open = clamp(tgt.open, -0.2, T.maxOpen); tgt.wide = clamp(tgt.wide, -0.6, 1.7);
- if (!STILL) {blink.next -= dt; if (blink.next < 0) {blink.t = 0; blink.next = 1.8 + Math.random() * 4.5;}}
- if (blink.t >= 0) {blink.t += dt; const u = blink.t / 0.2; tgt.blink = u < 0.5 ? u * 2 : Math.max(0, 2 - u * 2); if (u > 1) blink.t = -1;}
+ if (!STILL && life.stare <= 0) {blink.next -= dt; if (blink.next < 0) {
+  blink.t = 0; const k = Math.random(); blink.dur = k < 0.12 ? rnd(0.4, 0.6) : rnd(0.16, 0.24); blink.amp = k > 0.9 ? rnd(0.45, 0.65) : 1;   // mostly ordinary; some slow, some only half-way
+  blink.next = Math.random() < 0.12 ? 0.28 : 1.6 + Math.random() * 4.8;}}   // the odd double blink
+ if (blink.t >= 0) {blink.t += dt; const u = blink.t / blink.dur; tgt.blink = blink.amp * (u < 0.4 ? u / 0.4 : Math.max(0, 1 - (u - 0.4) / 0.6)); if (u > 1) blink.t = -1;}
  if (HOLD) {for (const n of POSE_NAMES) tgt[n] = 0; HOLD.split(',').forEach(s => {const [n, w] = s.split(':'); tgt[n] = +(w || QS.get('w') || 1);});}
  const fast = 1 - Math.exp(-dt * 24), slow = 1 - Math.exp(-dt * 9);
  for (const n of POSE_NAMES) Wt[n] += (tgt[n] - Wt[n]) * (n === 'open' || n === 'wide' || n === 'round' || n === 'press' || n === 'blink' ? fast : slow);
@@ -545,16 +629,18 @@ renderer.setAnimationLoop(() => {
  const hr = 1 - Math.exp(-dt * (head.snap > 0 ? 34 : 7)); head.snap -= dt;
  head.nod += (head.nodT - head.nod) * hr; head.turn += (head.turnT - head.turn) * hr; head.tilt += (head.tiltT - head.tilt) * hr;
  const sway = STILL ? 0 : 1, jit = talking * p * tw;
- eH.set(rad(head.nod + Math.sin(tAll * 0.7) * 0.9 * sway + Math.sin(tAll * 31) * 0.5 * jit - 1.5), rad(head.turn + Math.sin(tAll * 0.43) * 1.8 * sway + look.x * 3 * sway), rad(head.tilt + Math.sin(tAll * 0.31) * 1.0 * sway + Math.sin(tAll * 37) * 0.4 * jit), 'YXZ');
+ const LM = life.move;
+ eH.set(rad(head.nod + LM.nod * sway + Math.sin(tAll * 0.7) * 0.9 * sway + Math.sin(tAll * 31) * 0.5 * jit - 1.5), rad(head.turn + LM.turn * sway + Math.sin(tAll * 0.43) * 1.8 * sway + look.x * 3 * sway), rad(head.tilt + LM.tilt * sway + Math.sin(tAll * 0.31) * 1.0 * sway + Math.sin(tAll * 37) * 0.4 * jit), 'YXZ');
  qH.setFromEuler(eH); U.q.value.set(qH.x, qH.y, qH.z, qH.w);
  look.idle += dt; if (look.drag == null && look.idle > 3) look.yawT *= Math.exp(-dt * 1.2);
  look.yaw += (look.yawT - look.yaw) * (1 - Math.exp(-dt * 8)); T.spin.rotation.y = rad(look.yaw);
 
  // eyes: on you, until he gets loud
  const roll = talking * shout * p; gaze.roll += (roll - gaze.roll) * (1 - Math.exp(-dt * 6));
- const gy = clamp(look.x * 16 - look.yaw * 0.5, -30, 30) * (STILL ? 0 : 1), gp = clamp(-look.y * 11, -16, 18) * (STILL ? 0 : 1) + gaze.roll * 26;
+ const gy = clamp(look.x * 16 - look.yaw * 0.5 - LM.turn * 0.85, -30, 30) * (STILL ? 0 : 1), gp = clamp(-look.y * 11 + LM.nod * 0.85, -16, 18) * (STILL ? 0 : 1) + gaze.roll * 26;   // his eyes stay on you while his head wanders
  gaze.yaw += (gy - gaze.yaw) * (1 - Math.exp(-dt * 12)); gaze.pitch += (gp - gaze.pitch) * (1 - Math.exp(-dt * 12));
- T.eyes.forEach((o, k) => {qy.setFromAxisAngle(YA, rad(gaze.yaw + (k ? 1 : -1) * gaze.roll * 9)); qx.setFromAxisAngle(XA, rad(-gaze.pitch)); qx.multiply(qy); o.userData.u.uGazeQ.value.set(qx.x, qx.y, qx.z, qx.w);});
+ const gY = gaze.yaw + (STILL ? 0 : life.sac.yaw), gP = gaze.pitch + (STILL ? 0 : life.sac.pitch);
+ T.eyes.forEach((o, k) => {qy.setFromAxisAngle(YA, rad(gY + (k ? 1 : -1) * gaze.roll * 9)); qx.setFromAxisAngle(XA, rad(-gP)); qx.multiply(qy); o.userData.u.uGazeQ.value.set(qx.x, qx.y, qx.z, qx.w);});
 
  // the light in the throat
  const openAmt = clamp(Wt.open / 1.0, 0, 1.6), fl = 0.82 + 0.18 * Math.sin(tAll * 19) * Math.sin(tAll * 7.3);
@@ -576,6 +662,12 @@ const linesEl = $('lines'); let lineI = Math.floor(Math.random() * LINES.length)
 {const b = document.createElement('button'); b.textContent = 'Give him a line'; b.onclick = () => {lineI = (lineI + 1) % LINES.length; $('text').value = LINES[lineI]; count();}; linesEl.appendChild(b);}
 function count() {$('count').textContent = `${$('text').value.length} / ${MAXLEN}`;}
 $('text').addEventListener('input', count);
+let readT = -99;
+$('text').addEventListener('input', () => {              // he reads what you are typing: a glance down at the box, now and then
+ if (STILL || S.speaking || tAll - readT < rnd(2.5, 6) || life.stare > 0) return; readT = tAll;
+ const S_ = life.sac; S_.yawT = rnd(-3, 3); S_.pitchT = rnd(-11, -7); S_.back = rnd(0.3, 0.8);
+ if (Math.random() < 0.4) microFlick('brows', rnd(0.1, 0.2), 0.1, 0.15, 0.5);
+});
 $('text').addEventListener('keydown', e => {if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {e.preventDefault(); speak();}});
 goBtn.onclick = speak;
 $('key').value = store.get('key') || '';
@@ -587,4 +679,4 @@ $('text').value = QS.get('say') || ''; count();
 if (!QS.has('say') && matchMedia('(hover: hover) and (pointer: fine)').matches) $('text').focus({preventScroll: true});   // on a computer, start with the real cursor in the box
 chooseTake(+(QS.get('take') || store.get('take') || 4));
 let fpsN = 0, fpsT = performance.now(); (function tick() {fpsN++; requestAnimationFrame(tick);})();
-window.RM = {samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
+window.RM = {samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, life, lifeTick, get cur() {return cur;}, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
