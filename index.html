@@ -126,7 +126,7 @@ footer a{color:var(--gold)}
     <p class="note" id="songNote"></p>
    </div>
    <div class="songbox" id="listenBox" hidden>
-    <select id="hearSrc" aria-label="What he listens to"><option value="mic">Your microphone</option><option value="file">A song from this device…</option></select>
+    <select id="hearSrc" aria-label="What he listens to"><optgroup label="Jan’s songs"><option value="song-a">Song A</option><option value="song-b">Song B</option><option value="song-c">Song C</option><option value="song-d">Song D</option><option value="song-e">Song E</option><option value="song-f">Song F</option></optgroup><optgroup label="Or bring your own"><option value="mic">Your microphone</option><option value="file">A song from this device…</option></optgroup></select>
     <div class="own" id="hearOwn" hidden><label class="filebtn"><input type="file" id="hearFile" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac"><span id="hearFileName">Choose a song</span></label></div>
     <p class="note" id="hearNote"></p>
    </div>
@@ -169,6 +169,6 @@ footer a{color:var(--gold)}
   The head is a sculpt of Sam Ling, built from video in <a href="https://linglab.org/scultera/">Scultera</a>; the four takes are its four attempts, worst to least bad. The mouth shapes are real frames from those videos (his yawn, his grin) pushed past where his face stopped. The default voice is SAM, a 1982 home-computer speech synthesizer (JavaScript port by Christian Schiffler); no voice here is Sam's own. In Sing mode SAM sings old public-domain songs from UltraStar karaoke files, or you can load your own; your files never leave your device. In Listen mode he lip-syncs to your microphone or to a song you choose; the sound is analysed in your browser and is not recorded or sent anywhere. He did not say whatever you just typed. <a href="https://linglab.org/scultera/#why">Why is this happening?</a>
  </footer>
 </main>
-<script type="module" src="./app.js?v=12"></script>
+<script type="module" src="./app.js?v=13"></script>
 </body>
 </html>

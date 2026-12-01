@@ -8,7 +8,7 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import SamJs from './vendor/sam.js?v=1';
 import './vendor/invisible-hands.js?v=1';
 import {parseUltraStar, layoutSong, samSing} from './karaoke.js?v=1';
-import {analyse, newState} from './listen.js?v=1';
+import {analyse, newState} from './listen.js?v=2';
 
 const QS = new URLSearchParams(location.search);
 const RELAY = (QS.get('relay') || 'https://rightmare-relay.samuelling.workers.dev').replace(/\/$/, '');
@@ -449,7 +449,7 @@ function setMode(m) {
  if (goBtn.classList.contains('busy')) {S.cancel = true; if (S.speaking) stopSpeaking();}
  mode = m; document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
  $('sayBox').hidden = m !== 'say'; $('singBox').hidden = m !== 'sing'; $('listenBox').hidden = m !== 'listen'; $('sayRow').hidden = m !== 'say';
- $('stepLabel').textContent = m === 'sing' ? 'What he sings' : m === 'listen' ? 'What he hears' : 'What he says'; busy(false); setStatus('');
+ $('stepLabel').textContent = m === 'sing' ? 'What he sings' : m === 'listen' ? 'What he hears' : 'What he says'; busy(false); setStatus(''); if (m === 'listen') hearNote();
 }
 
 /* ------------------------------------------------------------------ listening: lip-sync to live sound */
@@ -475,6 +475,14 @@ function liveShape() {
  live.aV.getFloatTimeDomainData(live.td); if (live.aS) live.aS.getFloatTimeDomainData(live.tdS);
  return analyse(live.td, ctx.sampleRate, live.st, live.aS ? live.tdS : null);
 }
+// The house song for Listen mode: made by Jan, bundled with his permission. Fetched when Listen is first opened, decoded once.
+const HOUSE = {bytes: {}, id: null, buf: null};                 // compressed bytes are kept per song; only the last one played stays decoded
+const isHouse = v => /^song-[a-f]$/.test(v), houseTitle = v => 'Song ' + v.slice(-1).toUpperCase();
+function houseFetch(id) {return HOUSE.bytes[id] || (HOUSE.bytes[id] = fetch(`./songs/${id}.mp3`).then(r => {if (!r.ok) throw new Error('He could not find that song.'); return r.arrayBuffer();}).catch(e => {delete HOUSE.bytes[id]; throw e;}));}
+async function houseSong(ac, id) {
+ if (HOUSE.id !== id) {HOUSE.id = null; HOUSE.buf = null; const buf = await ac.decodeAudioData((await houseFetch(id)).slice(0)); HOUSE.buf = buf; HOUSE.id = id;}
+ return HOUSE.buf;
+}
 async function listen() {
  if (goBtn.classList.contains('busy')) {S.cancel = true; if (S.speaking) stopSpeaking(); else busy(false); return;}
  setStatus(''); S.cancel = false; bringIntoView();
@@ -489,20 +497,21 @@ async function listen() {
    const t0 = performance.now(); begin(tl, () => (performance.now() - t0) / 1000, {live: true, heard: true, mic: true});
    cap.innerHTML = '<span class="idle">He is listening. Talk or sing at him.</span>';
   } else {
-   const f = $('hearFile').files[0]; if (!f) {setStatus('Choose a song first.', true); return;}
+   const hv = $('hearSrc').value, house = isHouse(hv), f = house ? null : $('hearFile').files[0]; if (!house && !f) {setStatus('Choose a song first.', true); return;}
    busy(true, 'Wait');
-   const buf = await ac.decodeAudioData(await f.arrayBuffer()); if (S.cancel) {busy(false); return;}
+   const buf = house ? await houseSong(ac, hv) : await ac.decodeAudioData(await f.arrayBuffer()); if (S.cancel) {busy(false); return;}
    const src = ac.createBufferSource(), hold = ac.createDelay(0.5); src.buffer = buf; hold.delayTime.value = 0.07;      // the sound waits 70 ms for the mouth
    src.connect(hold).connect(analyser); live.nodes.push(hold); liveChain(ac, src, buf.numberOfChannels > 1);
    const at = ac.currentTime + 0.08; src.start(at); src.onended = () => {if (S.speaking && S.speaking.src === src) finish();};
    begin(tl, () => ac.currentTime - at, {src, live: true, heard: true});
-   cap.innerHTML = `<span class="idle">♪ ${esc(f.name.replace(/\.[^.]+$/, ''))}</span>`;
+   cap.innerHTML = `<span class="idle">♪ ${house ? houseTitle(hv) + ' · Jan' : esc(f.name.replace(/\.[^.]+$/, ''))}</span>`;
   }
  } catch (e) {liveStop(); busy(false); setStatus(e && e.name === 'NotAllowedError' ? 'He needs permission to use the microphone.' : e && e.name === 'EncodingError' ? 'That file is not audio he can read.' : (e && e.message) || 'That did not work.', true);}
 }
 function hearNote() {
- const mic = $('hearSrc').value === 'mic'; $('hearOwn').hidden = mic;
- $('hearNote').textContent = mic ? 'He copies your mouth as you talk or sing, a beat behind. Nothing is recorded or sent, and the mic goes off when you press Stop or leave the page.' : 'He picks the voice out of the middle of the mix and mouths along. Drums sometimes fool him. The file stays on this device.';
+ const v = $('hearSrc').value, mic = v === 'mic'; $('hearOwn').hidden = v !== 'file';
+ if (isHouse(v) && mode === 'listen') houseFetch(v).catch(() => {});
+ $('hearNote').textContent = isHouse(v) ? 'Jan made these. He picks the voice out of the middle of the mix and mouths along. Or use your microphone or a song of your own.' : mic ? 'He copies your mouth as you talk or sing, a beat behind. Nothing is recorded or sent, and the mic goes off when you press Stop or leave the page.' : 'He picks the voice out of the middle of the mix and mouths along. Drums sometimes fool him. The file stays on this device.';
 }
 document.addEventListener('visibilitychange', () => {if (document.hidden && S.speaking && S.speaking.mic) stopSpeaking();});   // never listen from a hidden page
 
