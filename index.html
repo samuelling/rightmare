@@ -87,8 +87,11 @@ footer a{color:var(--gold)}
  <p class="caption" id="cap" aria-live="polite"><span class="idle">Drag to turn him. His eyes follow you.</span></p>
 
  <section class="step">
-  <h2><b>1</b> Which Sam</h2>
-  <div class="takes" id="takes" role="group" aria-label="Which sculpt"></div>
+  <h2><b>1</b> What he says</h2>
+  <textarea id="text" maxlength="240" placeholder="Type something for him to say…" aria-label="What the bust says"></textarea>
+  <div class="row"><div class="chips" id="lines"></div><span class="count" id="count">0 / 240</span></div>
+  <button class="go" id="go">Speak</button>
+  <p class="note" id="status" role="status"></p>
  </section>
 
  <section class="step">
@@ -98,11 +101,8 @@ footer a{color:var(--gold)}
  </section>
 
  <section class="step">
-  <h2><b>3</b> What he says</h2>
-  <textarea id="text" maxlength="240" placeholder="Type something for him to say…" aria-label="What the bust says"></textarea>
-  <div class="row"><div class="chips" id="lines"></div><span class="count" id="count">0 / 240</span></div>
-  <button class="go" id="go">Speak</button>
-  <p class="note" id="status" role="status"></p>
+  <h2><b>3</b> Which Sam</h2>
+  <div class="takes" id="takes" role="group" aria-label="Which sculpt"></div>
  </section>
 
  <details id="workshop">
@@ -125,6 +125,6 @@ footer a{color:var(--gold)}
   The head is a sculpt of Sam Ling, built from video in <a href="https://linglab.org/scultera/sam.html">Scultera</a>; the four takes are its four attempts, worst to least bad. The mouth shapes are real frames from those videos (his yawn, his grin) pushed past where his face stopped. The voice is synthetic and is not Sam's. He did not say whatever you just typed.
  </footer>
 </main>
-<script type="module" src="./app.js?v=3"></script>
+<script type="module" src="./app.js?v=4"></script>
 </body>
 </html>

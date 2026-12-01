@@ -184,7 +184,7 @@ function estimate(text, rate = 1) {          // character timings when the voice
  const t0 = [], t1 = []; let t = 0.08;
  for (const c of text) {
   let d = 0.058; const l = c.toLowerCase();
-  if ('aeiouy'.includes(l)) d = 0.082; else if (c === ' ') d = 0.045; else if (',;:'.includes(c)) d = 0.24; else if ('.!?…'.includes(c)) d = 0.42; else if (c === '\n') d = 0.4; else if (/\d/.test(c)) d = 0.32;
+  if ('aeiouy'.includes(l)) d = 0.082; else if (c === ' ') d = 0.045; else if (',;:'.includes(c)) d = 0.18; else if ('.!?…'.includes(c)) d = 0.30; else if (c === '\n') d = 0.4; else if (/\d/.test(c)) d = 0.32;
   d /= rate; t0.push(t); t += d; t1.push(t);
  }
  return {t0, t1};
@@ -327,7 +327,7 @@ async function speak() {
  if (goBtn.classList.contains('busy')) {S.cancel = true; if (S.pending) {S.pending.onend = S.pending.onerror = null; S.pending = null; try {speechSynthesis.cancel();} catch {}} if (S.speaking) stopSpeaking(); else busy(false); return;}
  const text = $('text').value.replace(/\s+/g, ' ').trim().slice(0, MAXLEN);
  if (!text) {setStatus('Type something first.'); $('text').focus(); return;}
- setStatus(''); S.cancel = false;
+ setStatus(''); S.cancel = false; $('text').blur(); bringIntoView();
  const choice = $('voice').value; store.set('voice', choice);
  if (choice.startsWith('el:')) {
   const ac = audio(); busy(true, 'Summoning…');
@@ -346,14 +346,15 @@ async function speak() {
  if (choice.startsWith('dev:') && 'speechSynthesis' in window) {
   const u = new SpeechSynthesisUtterance(text), v = S.devVoices.find(x => 'dev:' + x.voiceURI === choice);
   if (v) {u.voice = v; u.lang = v.lang;} u.rate = rate; u.pitch = clamp(1 - 0.55 * poss(), 0.2, 2); if (QS.has('quiet')) u.volume = 0;
-  let t0 = 0, started = false;
+  // the start event can run half a second ahead of the sound, so the mouth waits for the first word event (or 0.7 s)
+  let t0 = 0, tStart = 0, started = false, synced = false;
   const start = silent => {
-   if (started || S.pending !== u) return; started = true; S.pending = null; t0 = performance.now();
-   begin(tl, () => (performance.now() - t0) / 1000, {utter: silent ? null : u, silent});
+   if (started || S.pending !== u) return; started = true; S.pending = null; tStart = t0 = performance.now(); if (silent) synced = true;
+   begin(tl, () => {const now = performance.now(); if (!synced) {if (now - tStart < 700) return -1; synced = true; t0 = tStart + 250;} return (now - t0) / 1000;}, {utter: silent ? null : u, silent});
    if (silent) setStatus('This device would not speak, so he is mouthing it.', true);
   };
   u.onstart = () => start(false);
-  u.onboundary = e => {if (started && e.charIndex != null && e.charIndex < tl.n) t0 = performance.now() - tl.t0[e.charIndex] * 1000;};   // re-sync on every word
+  u.onboundary = e => {if (started && e.charIndex != null && e.charIndex < tl.n) {synced = true; t0 = performance.now() - tl.t0[e.charIndex] * 1000;}};   // re-sync on every word
   u.onend = () => {if (S.speaking && S.speaking.utter === u) finish(); else if (S.pending === u) start(true);};
   u.onerror = () => {if (S.pending === u) start(true);};
   S.pending = u; busy(true, 'Clearing his throat…');
@@ -364,6 +365,7 @@ async function speak() {
  const t0 = performance.now(); begin(tl, () => (performance.now() - t0) / 1000, {silent: true});
 }
 const after = {t: 0};
+function bringIntoView() {const r = $('tondo').getBoundingClientRect(); if (r.top < -20 || r.bottom > innerHeight + 20) $('tondo').scrollIntoView({behavior: 'smooth', block: r.height > innerHeight * 0.9 ? 'start' : 'center'});}
 function finish() {const sp = S.speaking; if (!sp) return; S.speaking = null; busy(false); showCaption(sp.tl, sp.tl.n, true); after.t = 1.6;}
 
 /* ------------------------------------------------------------------ dials */
@@ -392,7 +394,7 @@ async function chooseTake(id) {
  const ld = $('load'); if (!T.ready) {ld.textContent = `waking take ${T.id}…`; ld.style.opacity = 1;}
  try {await buildTake(T);} catch (e) {ld.textContent = 'could not load take ' + T.id; ld.style.opacity = 1; return;}
  if (loadingTake !== T.id) return;
- if (cur) cur.spin.visible = false; cur = T; T.spin.visible = true; ld.style.opacity = 0; store.set('take', String(T.id));
+ if (cur) cur.spin.visible = false; if (cur && cur !== T) bringIntoView(); cur = T; T.spin.visible = true; ld.style.opacity = 0; store.set('take', String(T.id));
  camera.position.set(T.cam[0], T.cam[1] + 0.012, T.cam[2] + T.cam[3]); camera.lookAt(T.cam[0], T.cam[1], T.cam[2]);
  $('inscr').textContent = `RIGHTMARE ✦ IT SAYS WHAT YOU TYPE ✦ S · LING · ${T.src} ✦ TAKE ${T.roman} ✦`;
  document.querySelector('#finish [data-f=paint]').disabled = !T.hasPaint; setFinish(finishMode);
