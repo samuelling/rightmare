@@ -41,6 +41,16 @@ Picking the vocals out of a full mix uses the cheap studio trick, not a neural s
 
 Nothing is recorded, stored or uploaded from the microphone or from your own files. For word-accurate singing, use Sing mode with an UltraStar file instead.
 
+## The dance
+
+Jan's idea. With **Dance** on (the default, next to the song menu in Listen mode), a song makes him step out of the frame: the canvas stops being a porthole and covers the page from the title down to the caption, the gilded ring shrinks back behind him as an empty frame, a chalk stick-figure body grows out from under the bust, and he dances for the length of the song. Stop, the end of the song, or turning Dance off puts him back. It works for Jan's songs and for your own files; not for the microphone.
+
+How it works (`dance.js`):
+
+- **The beat** is found once, when the song is decoded: a 100-per-second onset curve (rise in log energy, bass counted double), its autocorrelation for the tempo, a comb for the exact period and phase, then a walk along the song that lets each beat lean toward the nearest hit so a drifting band does not leave him off the beat by the end. Under 100 ms for a two-minute song.
+- **The body** is posed by hand every frame, flat in x and y. A move sets where the hips, hands and feet should be as a function of the beat count; elbows and knees come from two-bone reach, so the feet stay planted when he bounces. Six moves (fist pump, overhead wave, step-touch, air guitar, the monkey, headbang), eight beats each, and a full spin to close every sixteen. The head nods and turns with the move, and the bust leans a little further than the spine.
+- **The camera** starts exactly where the porthole had him (same pixels, bigger canvas) and pulls back until the whole figure fits. Moves get bigger when the song is loud.
+
 ## The voice relay
 
 `relay/` is a small Cloudflare Worker that holds the ElevenLabs key. It speaks lines of up to 240 characters, only in ElevenLabs' stock voices (never voices cloned or designed on the account), a few lines per visitor per ten minutes, with a daily character ceiling. The limits are in `relay/wrangler.toml`. It does not store what people type.

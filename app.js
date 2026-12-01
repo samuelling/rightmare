@@ -9,6 +9,7 @@ import SamJs from './vendor/sam.js?v=1';
 import './vendor/invisible-hands.js?v=1';
 import {parseUltraStar, layoutSong, samSing} from './karaoke.js?v=1';
 import {analyse, newState} from './listen.js?v=2';
+import {beatTrack, beatAt, makeDancer, DANCE_FIT} from './dance.js?v=1';
 
 const QS = new URLSearchParams(location.search);
 const RELAY = (QS.get('relay') || 'https://rightmare-relay.samuelling.workers.dev').replace(/\/$/, '');
@@ -31,10 +32,10 @@ const FALLBACK = {round: {open: 0.2, wide: -0.4}, press: {wide: -0.12, open: -0.
 
 /* ------------------------------------------------------------------ scene */
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: false, powerPreference: 'high-performance'});
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true, powerPreference: 'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.15;
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0x070910);
+const BG = new THREE.Color(0x070910), scene = new THREE.Scene(); scene.background = BG;
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new THREE.PerspectiveCamera(24, 1, 0.05, 10);
 const key = new THREE.DirectionalLight(0xfff0dc, 1.3); key.position.set(-0.7, 0.7, 0.9); scene.add(key);
@@ -141,6 +142,8 @@ async function buildTake(T) {
  T.cav = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({vertexColors: true, side: THREE.BackSide})); T.cavC = T.mouthC.clone().add(new THREE.Vector3(0, -0.004, -0.05));
  T.cav.frustumCulled = false; g.scene.add(T.cav);
  g.scene.position.copy(T.pivotV).multiplyScalar(-1); T.spin.add(g.scene); T.spin.visible = false; scene.add(T.spin);
+ T.box = new THREE.Box3(); T.spin.updateMatrixWorld(true);                       // how big the bust is, for the body that goes under it when he dances
+ T.spin.traverse(o => {if (o.isMesh && o !== T.cav) {if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); T.box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));}});
  T.ready = true; return T;
 }
 
@@ -467,7 +470,7 @@ function liveChain(ac, input, stereo) {
  live.aS = Sd.an; live.tdS = new Float32Array(2048);
 }
 function liveStop() {
- live.nodes.forEach(n => {try {n.disconnect();} catch {}}); live.nodes = []; live.aV = live.aS = null;
+ live.nodes.forEach(n => {try {n.disconnect();} catch {}}); live.nodes = []; live.aV = live.aS = null; dance.tgt = 0;
  if (live.stream) {live.stream.getTracks().forEach(t => t.stop()); live.stream = null;}
 }
 function liveShape() {
@@ -475,6 +478,54 @@ function liveShape() {
  live.aV.getFloatTimeDomainData(live.td); if (live.aS) live.aS.getFloatTimeDomainData(live.tdS);
  return analyse(live.td, ctx.sampleRate, live.st, live.aS ? live.tdS : null);
 }
+/* ------------------------------------------------------------------ the dance: he steps out of the frame */
+const dance = {k: 0, tgt: 0, bt: null, st: {}, clock: null, E: 0, lay: null, b: 0, free: 0}, dancer = makeDancer(THREE); scene.add(dancer.group);
+const NOD = {px: 0, py: 0, rz: 0, nod: 0, turn: 0, spin: 0}, camP = new THREE.Vector3(), camL = new THREE.Vector3(), camP2 = new THREE.Vector3(), camL2 = new THREE.Vector3();
+const beatCache = new WeakMap(), backOut = x => {x = clamp(x); const c = 1.70158; return 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2;};
+const danceOn = () => $('danceBtn').getAttribute('aria-pressed') === 'true';
+function beatsOf(buf) {
+ if (!beatCache.has(buf)) {const ch = [buf.getChannelData(0)]; if (buf.numberOfChannels > 1) ch.push(buf.getChannelData(1)); let bt = null; try {bt = beatTrack(ch, buf.sampleRate);} catch {} beatCache.set(buf, bt);}
+ return beatCache.get(buf);
+}
+// The canvas stops being a porthole: it covers the page from the title down to the caption, see-through, so there is room for legs.
+function danceLayout() {
+ const td = $('tondo').getBoundingClientRect(), st = document.querySelector('.stage').getBoundingClientRect(), cp = cap.getBoundingClientRect();
+ const w = st.width, h = Math.max(120, cp.top - st.top);
+ Object.assign(canvas.style, {left: (st.left - td.left) + 'px', top: (st.top - td.top) + 'px', width: w + 'px', height: h + 'px'});
+ dance.lay = {W: w, H: h, hc: td.width * 0.83, dx: td.left + td.width / 2 - (st.left + w / 2), dy: td.top + td.height / 2 - (st.top + h / 2)};
+ resize();
+}
+function danceEnter() {$('tondo').classList.add('out'); scene.background = null; renderer.setClearColor(0x000000, 0); dish.visible = false; dancer.group.visible = true; look.yawT = 0; danceLayout();}
+function danceExit() {
+ $('tondo').classList.remove('out'); canvas.style.left = canvas.style.top = canvas.style.width = canvas.style.height = ''; dance.lay = null; dance.bt = null;
+ scene.background = BG; dish.visible = true; dancer.group.visible = false; resize(); if (cur) frameCam(cur);
+}
+function frameCam(T) {camera.position.set(T.cam[0], T.cam[1] + 0.012, T.cam[2] + T.cam[3]); camera.lookAt(T.cam[0], T.cam[1], T.cam[2]);}
+function danceStart(bt, clock) {dance.bt = bt; dance.clock = clock; dance.st = {}; dance.tgt = 1;}
+addEventListener('resize', () => {if (dance.lay) danceLayout();});
+// once a frame: where the bust goes, how the body stands, where the camera is. Returns the offsets the head and bust take.
+function danceTick(dt, T) {
+ if (!dance.tgt && dance.k <= 0) return NOD;
+ if (dance.tgt && !dance.lay) danceEnter();
+ dance.k = clamp(dance.k + dt * (dance.tgt ? 1 / 1.15 : -1 / 0.75));
+ if (!dance.tgt && dance.k <= 0) {danceExit(); return NOD;}
+ const k = dance.k, e = smooth(k), g = backOut((k - 0.12) / 0.75), lay = dance.lay, c = T.cam, HT = Math.tan(rad(12));
+ dance.E += (clamp(live.st.level * 1.4) - dance.E) * (1 - Math.exp(-dt * 3));
+ if (dance.tgt && dance.bt && dance.clock) dance.b = beatAt(dance.bt, dance.clock(), dance.st); else dance.b += dt * 2.2;
+ const fit = dancer.fit; fit.ya = T.box.min.y + 0.02; fit.zb = (T.box.min.z + T.box.max.z) / 2; fit.sw = Math.min(0.15, T.box.max.x * 0.84);
+ const r = dancer.update(dance.b, e * (0.55 + 0.6 * dance.E), g), pv = T.pivotV, ay = fit.ya - pv.y;      // ay: from the neck pivot down to where the spine joins
+ const hop = dance.tgt ? 0.05 * Math.sin(Math.PI * k) : 0;
+ NOD.px = r.cx - ay * r.sb; NOD.py = r.cy - ay * r.cb - pv.y + hop; NOD.rz = r.rz; NOD.nod = r.nod; NOD.turn = r.turn; NOD.spin = r.spin;
+ dancer.group.position.y = hop;
+ // camera: from exactly where the porthole had him, out to where the whole figure fits
+ const s = lay.H / lay.hc, ppu = lay.hc / (2 * c[3] * HT), top = T.box.max.y + 0.06, mid = (top + r.ground) / 2;
+ camL.set(c[0] - lay.dx / ppu, c[1] + lay.dy / ppu, c[2]); camP.set(camL.x, camL.y + 0.012 * s, c[2] + c[3] * s);
+ const dd = Math.max(DANCE_FIT.h, top - r.ground + 0.12, DANCE_FIT.w / (lay.W / lay.H)) / (2 * HT);
+ camL2.set(0, mid, fit.zb); camP2.set(0, mid + 0.03, fit.zb + dd);
+ camera.position.lerpVectors(camP, camP2, e); camL.lerp(camL2, e); camera.lookAt(camL);
+ return NOD;
+}
+
 // The house song for Listen mode: made by Jan, bundled with his permission. Fetched when Listen is first opened, decoded once.
 const HOUSE = {bytes: {}, id: null, buf: null};                 // compressed bytes are kept per song; only the last one played stays decoded
 const isHouse = v => /^song-[a-f]$/.test(v), houseTitle = v => 'Song ' + v.slice(-1).toUpperCase();
@@ -504,14 +555,15 @@ async function listen() {
    src.connect(hold).connect(analyser); live.nodes.push(hold); liveChain(ac, src, buf.numberOfChannels > 1);
    const at = ac.currentTime + 0.08; src.start(at); src.onended = () => {if (S.speaking && S.speaking.src === src) finish();};
    begin(tl, () => ac.currentTime - at, {src, live: true, heard: true});
+   const bt = danceOn() ? beatsOf(buf) : null; if (bt) danceStart(bt, () => ac.currentTime - at - 0.07 - (ac.outputLatency || 0));
    cap.innerHTML = `<span class="idle">♪ ${house ? houseTitle(hv) + ' · Jan' : esc(f.name.replace(/\.[^.]+$/, ''))}</span>`;
   }
  } catch (e) {liveStop(); busy(false); setStatus(e && e.name === 'NotAllowedError' ? 'He needs permission to use the microphone.' : e && e.name === 'EncodingError' ? 'That file is not audio he can read.' : (e && e.message) || 'That did not work.', true);}
 }
 function hearNote() {
- const v = $('hearSrc').value, mic = v === 'mic'; $('hearOwn').hidden = v !== 'file';
+ const v = $('hearSrc').value, mic = v === 'mic'; $('hearOwn').hidden = v !== 'file'; $('danceBtn').hidden = mic;
  if (isHouse(v) && mode === 'listen') houseFetch(v).catch(() => {});
- $('hearNote').textContent = isHouse(v) ? 'Jan made these. He picks the voice out of the middle of the mix and mouths along. Or use your microphone or a song of your own.' : mic ? 'He copies your mouth as you talk or sing, a beat behind. Nothing is recorded or sent, and the mic goes off when you press Stop or leave the page.' : 'He picks the voice out of the middle of the mix and mouths along. Drums sometimes fool him. The file stays on this device.';
+ $('hearNote').textContent = isHouse(v) ? 'Jan made these. With Dance on he steps out of the frame to sing them. Or use your microphone or your own song.' : mic ? 'He copies your mouth as you talk or sing, a beat behind. Nothing is recorded or sent, and the mic goes off when you press Stop or leave the page.' : 'He picks the voice out of the middle of the mix and mouths along. Drums sometimes fool him. The file stays on this device.';
 }
 document.addEventListener('visibilitychange', () => {if (document.hidden && S.speaking && S.speaking.mic) stopSpeaking();});   // never listen from a hidden page
 
@@ -597,7 +649,7 @@ async function chooseTake(id) {
  try {await buildTake(T);} catch (e) {ld.textContent = 'could not load take ' + T.id; ld.style.opacity = 1; return;}
  if (loadingTake !== T.id) return;
  if (cur) cur.spin.visible = false; if (cur && cur !== T) bringIntoView(); cur = T; T.spin.visible = true; ld.style.opacity = 0; store.set('take', String(T.id));
- camera.position.set(T.cam[0], T.cam[1] + 0.012, T.cam[2] + T.cam[3]); camera.lookAt(T.cam[0], T.cam[1], T.cam[2]);
+ frameCam(T);
  $('inscr').textContent = `RIGHTMARE ✦ IT SAYS WHAT YOU TYPE ✦ S · LING · ${T.src} ✦ TAKE ${T.roman} ✦`;
  document.querySelector('#finish [data-f=paint]').disabled = !T.hasPaint; setFinish(finishMode);
 }
@@ -751,11 +803,11 @@ renderer.setAnimationLoop(() => {
  const hr = 1 - Math.exp(-dt * (head.snap > 0 ? 34 : 7)); head.snap -= dt;
  head.nod += (head.nodT - head.nod) * hr; head.turn += (head.turnT - head.turn) * hr; head.tilt += (head.tiltT - head.tilt) * hr;
  const sway = STILL ? 0 : 1, jit = talking * p * tw;
- const LM = life.move;
- eH.set(rad(head.nod + LM.nod * sway + Math.sin(tAll * 0.7) * 0.9 * sway + Math.sin(tAll * 31) * 0.5 * jit - 1.5), rad(head.turn + LM.turn * sway + Math.sin(tAll * 0.43) * 1.8 * sway + look.x * 3 * sway), rad(head.tilt + LM.tilt * sway + Math.sin(tAll * 0.31) * 1.0 * sway + Math.sin(tAll * 37) * 0.4 * jit), 'YXZ');
+ const LM = life.move, D = danceTick(dt, T);
+ eH.set(rad(head.nod + D.nod + LM.nod * sway + Math.sin(tAll * 0.7) * 0.9 * sway + Math.sin(tAll * 31) * 0.5 * jit - 1.5), rad(head.turn + D.turn + LM.turn * sway + Math.sin(tAll * 0.43) * 1.8 * sway + look.x * 3 * sway), rad(head.tilt + LM.tilt * sway + Math.sin(tAll * 0.31) * 1.0 * sway + Math.sin(tAll * 37) * 0.4 * jit), 'YXZ');
  qH.setFromEuler(eH); U.q.value.set(qH.x, qH.y, qH.z, qH.w);
  look.idle += dt; if (look.drag == null && look.idle > 3) look.yawT *= Math.exp(-dt * 1.2);
- look.yaw += (look.yawT - look.yaw) * (1 - Math.exp(-dt * 8)); T.spin.rotation.y = rad(look.yaw);
+ look.yaw += (look.yawT - look.yaw) * (1 - Math.exp(-dt * 8)); T.spin.rotation.y = rad(look.yaw + D.spin); T.spin.rotation.z = D.rz; T.spin.position.set(T.pivotV.x + D.px, T.pivotV.y + D.py, T.pivotV.z);
 
  // eyes: on you, until he gets loud
  const roll = talking * shout * p; gaze.roll += (roll - gaze.roll) * (1 - Math.exp(-dt * 6));
@@ -771,7 +823,7 @@ renderer.setAnimationLoop(() => {
  const stretch = 0.034 * clamp(Wt.open, 0, 2);
  T.cav.scale.set(0.036, 0.042 + stretch * 0.5, 0.046); tmp.copy(T.cavC); tmp.y -= stretch * 0.5; T.cav.position.copy(tmp.sub(T.pivotV).applyQuaternion(qH).add(T.pivotV)); T.cav.quaternion.copy(qH);
  T.cav.material.color.setRGB(0.05 + glow * 5.5, 0.006 + glow * 1.25, 0.004 + glow * 0.16);
- tmp.copy(T.mouthC); tmp.y -= 0.004; tmp.z += 0.012; tmp.sub(T.pivotV).applyQuaternion(qH).applyAxisAngle(YA, rad(look.yaw)).add(T.pivotV);
+ tmp.copy(T.mouthC); tmp.y -= 0.004; tmp.z += 0.012; tmp.sub(T.pivotV).applyQuaternion(qH).applyAxisAngle(YA, rad(look.yaw + D.spin)).add(T.pivotV); tmp.x += D.px; tmp.y += D.py;
  throat.position.copy(tmp); throat.intensity = glow * 0.07;
  under.intensity = (talking * 0.2 + openAmt * 0.25) * p * (glowV() / 100) * fl * 0.1;
  dishMat.emissive.setRGB(0.5, 0.04, 0.015).multiplyScalar(glow * 0.012);
@@ -793,6 +845,8 @@ $('text').addEventListener('input', () => {              // he reads what you ar
 $('text').addEventListener('keydown', e => {if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {e.preventDefault(); speak();}});
 goBtn.onclick = () => (mode === 'sing' ? sing() : mode === 'listen' ? listen() : speak());
 $('hearSrc').addEventListener('change', hearNote); hearNote();
+if (store.get('dance') === '0') $('danceBtn').setAttribute('aria-pressed', 'false');
+$('danceBtn').onclick = () => {const on = !danceOn(); $('danceBtn').setAttribute('aria-pressed', on); store.set('dance', on ? '1' : '0'); if (!on) dance.tgt = 0; else if (S.speaking && S.speaking.src && S.speaking.live && S.speaking.src.buffer) {const bt = beatsOf(S.speaking.src.buffer), c = S.speaking.clock; if (bt) danceStart(bt, () => c() - 0.07);}};
 $('hearFile').addEventListener('change', () => {const f = $('hearFile').files[0]; $('hearFileName').textContent = f ? f.name : 'Choose a song'; $('hearFileName').parentElement.classList.toggle('set', !!f);});
 document.querySelectorAll('#mode button').forEach(b => b.onclick = () => setMode(b.dataset.m));
 $('song').addEventListener('change', songNote);
@@ -849,4 +903,4 @@ if (hands) {
  if (new URLSearchParams(location.search).has('room')) $('workshop').open = true;
 }
 let fpsN = 0, fpsT = performance.now(); (function tick() {fpsN++; requestAnimationFrame(tick);})();
-window.RM = {sing, setMode, listen, live, samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, life, lifeTick, hands, get cur() {return cur;}, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
+window.RM = {sing, setMode, listen, live, dance, dancer, camera, samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, life, lifeTick, hands, get cur() {return cur;}, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
