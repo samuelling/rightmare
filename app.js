@@ -303,7 +303,8 @@ let capShown = -2;
 function showCaption(tl, i, done) {
  const j = done ? tl.n : i < 0 ? 0 : (() => {let k = i + 1; while (k < tl.n && tl.str[k] !== ' ') k++; return k;})();
  if (j === capShown && !done) return; capShown = done ? -2 : j;
- cap.innerHTML = done ? esc(tl.str) : `<span class="said">${esc(tl.str.slice(0, j))}</span>${esc(tl.str.slice(j))}`;
+ cap.innerHTML = done ? esc(tl.str) : `<span class="said">${esc(tl.str.slice(0, j))}</span><i></i>${esc(tl.str.slice(j))}`;
+ const mk = cap.querySelector('i'); cap.scrollTop = mk ? Math.max(0, mk.offsetTop - mk.offsetHeight * 0.2 - parseFloat(getComputedStyle(cap).lineHeight)) : 0;   // two lines, following the word
 }
 const SLOW = +(QS.get('slow') || 1);   // test aid: run the mouth in slow motion
 function begin(tl, clock0, extra) {const clock = SLOW === 1 ? clock0 : () => clock0() * SLOW; S.speaking = {tl, clock, lastWord: -1, ...extra}; capShown = -2; showCaption(tl, -1); busy(true);}
@@ -330,7 +331,7 @@ async function speak() {
  setStatus(''); S.cancel = false; $('text').blur(); bringIntoView();
  const choice = $('voice').value; store.set('voice', choice);
  if (choice.startsWith('el:')) {
-  const ac = audio(); busy(true, 'Summoning…');
+  const ac = audio(); busy(true, 'Wait');
   try {
    const {b64, align} = await elevenSpeak(text, choice.slice(3));
    const buf = await ac.decodeAudioData(b64buf(b64));
@@ -357,7 +358,7 @@ async function speak() {
   u.onboundary = e => {if (started && e.charIndex != null && e.charIndex < tl.n) {synced = true; t0 = performance.now() - tl.t0[e.charIndex] * 1000;}};   // re-sync on every word
   u.onend = () => {if (S.speaking && S.speaking.utter === u) finish(); else if (S.pending === u) start(true);};
   u.onerror = () => {if (S.pending === u) start(true);};
-  S.pending = u; busy(true, 'Clearing his throat…');
+  S.pending = u; busy(true, 'Wait');
   try {speechSynthesis.cancel(); speechSynthesis.speak(u);} catch {start(true);}
   setTimeout(() => {if (S.pending === u) {if (speechSynthesis.speaking && !speechSynthesis.pending) start(false); else {u.onend = u.onerror = null; try {speechSynthesis.cancel();} catch {} start(true);}}}, 1400);
   return;
@@ -495,7 +496,7 @@ const linesEl = $('lines'); let lineI = Math.floor(Math.random() * LINES.length)
 {const b = document.createElement('button'); b.textContent = 'Give him a line'; b.onclick = () => {lineI = (lineI + 1) % LINES.length; $('text').value = LINES[lineI]; count();}; linesEl.appendChild(b);}
 function count() {$('count').textContent = `${$('text').value.length} / ${MAXLEN}`;}
 $('text').addEventListener('input', count);
-$('text').addEventListener('keydown', e => {if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) speak();});
+$('text').addEventListener('keydown', e => {if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {e.preventDefault(); speak();}});
 goBtn.onclick = speak;
 $('key').value = store.get('key') || '';
 $('key').addEventListener('change', () => {store.set('key', ownKey() || null); S.keyError = false; fetchEleven();});

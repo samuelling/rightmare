@@ -14,21 +14,25 @@
 *{box-sizing:border-box}
 html{background:var(--ink);color:var(--bone);-webkit-text-size-adjust:100%}
 body{margin:0;font-family:var(--serif);min-height:100vh;background:radial-gradient(120% 80% at 50% 18%,#241710 0%,#0f0a07 55%,#070504 100%) fixed;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-main{max-width:620px;margin:0 auto;padding:18px 16px 60px}
-h1{font-size:clamp(30px,9vw,54px);letter-spacing:.34em;text-indent:.34em;font-weight:500;margin:6px 0 2px;text-align:center;color:var(--gold);text-shadow:0 0 28px rgba(216,53,28,.35)}
-.sub{text-align:center;color:var(--dim);font-style:italic;margin:0 0 14px;font-size:15px}
+main{max-width:620px;margin:0 auto;padding:0 16px 60px}
+/* the first screen: title, bust, text box and Speak all fit without scrolling */
+.stage{min-height:100vh;min-height:100svh;display:flex;flex-direction:column;padding:8px 0 10px}
+.frame{flex:1 1 0;min-height:190px;display:grid;place-items:center;container-type:size}
+h1{flex:none;font-size:clamp(22px,6.4vw,44px);letter-spacing:.34em;text-indent:.34em;font-weight:500;margin:2px 0 0;text-align:center;color:var(--gold);text-shadow:0 0 28px rgba(216,53,28,.35)}
+.sub{flex:none;text-align:center;color:var(--dim);font-style:italic;margin:0 0 6px;font-size:13.5px}
 .tondo{position:relative;width:min(100%,540px);aspect-ratio:1;margin:0 auto;user-select:none;-webkit-user-select:none}
+@supports (width:1cqh){.tondo{width:min(100cqw,100cqh,540px)}}
 .tondo canvas{position:absolute;left:8.5%;top:8.5%;width:83%;height:83%;border-radius:50%;display:block;background:#0a0d18;touch-action:pan-y;cursor:grab}
 .tondo canvas:active{cursor:grabbing}
 .tondo svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 .tondo .shade{position:absolute;left:8.5%;top:8.5%;width:83%;height:83%;border-radius:50%;pointer-events:none;box-shadow:inset 0 0 0 2px rgba(0,0,0,.6),inset 0 18px 46px rgba(0,0,0,.75),inset 0 -8px 26px rgba(0,0,0,.45)}
 #load{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);font-style:italic;font-size:14px;pointer-events:none;transition:opacity .5s;text-align:center;padding:0 28%}
-.caption{min-height:3.1em;margin:12px auto 4px;text-align:center;font-size:18px;line-height:1.4;max-width:30em;color:var(--bone)}
+.caption{flex:none;position:relative;height:2.7em;overflow:hidden;margin:6px auto 2px;text-align:center;font-size:16.5px;line-height:1.35;width:100%;max-width:30em;color:var(--bone)}
 .caption .said{color:var(--blood)}
 .caption .idle{color:var(--dim);font-style:italic;font-size:15px}
 .step{border-top:1px solid var(--line);padding:14px 0 4px;margin-top:10px}
-.step h2{font:600 11px/1 var(--sans);letter-spacing:.18em;text-transform:uppercase;color:var(--gold);margin:0 0 10px;display:flex;gap:8px;align-items:center}
-.step h2 b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1px solid var(--gold2);font-size:11px;letter-spacing:0}
+.step h2,.composer h2{font:600 11px/1 var(--sans);letter-spacing:.18em;text-transform:uppercase;color:var(--gold);margin:0 0 10px;display:flex;gap:8px;align-items:center}
+.step h2 b,.composer h2 b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1px solid var(--gold2);font-size:11px;letter-spacing:0}
 .takes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .takes button{font:inherit;color:var(--bone);background:var(--pit);border:1px solid var(--line);border-radius:10px;padding:9px 4px 8px;cursor:pointer;line-height:1.15}
 .takes button small{display:block;font:11px/1.25 var(--sans);color:var(--dim);margin-top:3px}
@@ -36,16 +40,21 @@ h1{font-size:clamp(30px,9vw,54px);letter-spacing:.34em;text-indent:.34em;font-we
 label.f{display:block;font:12px var(--sans);color:var(--dim);margin:12px 0 5px}
 select,textarea,input[type=password]{width:100%;font:16px var(--sans);color:var(--bone);background:var(--pit);border:1px solid var(--line);border-radius:10px;padding:11px 12px}
 select:focus,textarea:focus,input:focus,button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-textarea{font:19px/1.35 var(--serif);min-height:92px;resize:vertical}
+textarea{font:18px/1.3 var(--serif);height:88px;resize:none;flex:1;min-width:0}
+.composer{flex:none}
+.composer h2{margin:4px 0 7px}
+.say{display:flex;gap:8px;align-items:stretch}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
 .chips button,.ghost{font:12.5px var(--sans);color:var(--dim);background:transparent;border:1px solid var(--line);border-radius:999px;padding:6px 11px;cursor:pointer}
 .chips button:hover,.ghost:hover{color:var(--bone);border-color:var(--gold2)}
 .count{font:12px var(--sans);color:var(--dim);margin-left:auto}
-.go{width:100%;margin-top:14px;font:600 17px var(--sans);letter-spacing:.12em;text-transform:uppercase;color:#1a0c06;background:linear-gradient(#e4be72,#b98a3c);border:0;border-radius:12px;padding:15px;cursor:pointer;box-shadow:0 6px 22px rgba(216,53,28,.25)}
+.go{flex:none;width:92px;font:600 15px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:#1a0c06;background:linear-gradient(#e4be72,#b98a3c);border:0;border-radius:12px;padding:0 6px;cursor:pointer;box-shadow:0 6px 22px rgba(216,53,28,.25)}
 .go[disabled]{filter:grayscale(.7) brightness(.7);cursor:default}
 .go.busy{background:linear-gradient(#e0553a,#a3200f);color:#fff}
 .note{font:12.5px/1.45 var(--sans);color:var(--dim);margin:8px 0 0}
+.note:empty{display:none}
+.more{flex:none;text-align:center;font:11px var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--gold2);margin:8px 0 0}
 .note.warn{color:#e0a36a}
 .sl{display:grid;grid-template-columns:8.5em 1fr 3em;gap:10px;align-items:center;font:13px var(--sans);color:var(--bone);margin:9px 0}
 .sl output{color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
@@ -62,9 +71,10 @@ footer a{color:var(--gold)}
 </head>
 <body>
 <main>
+ <div class="stage">
  <h1>Rightmare</h1>
  <p class="sub">Type a line. The bust says it.</p>
-
+ <div class="frame">
  <div class="tondo" id="tondo">
   <canvas id="c" aria-label="A sculpted bust of Sam Ling in a round frame. Drag sideways to turn it."></canvas>
   <div class="shade"></div>
@@ -83,16 +93,19 @@ footer a{color:var(--gold)}
   </svg>
   <div id="load">waking the bust…</div>
  </div>
-
+ </div>
  <p class="caption" id="cap" aria-live="polite"><span class="idle">Drag to turn him. His eyes follow you.</span></p>
-
- <section class="step">
+ <section class="composer">
   <h2><b>1</b> What he says</h2>
-  <textarea id="text" maxlength="240" placeholder="Type something for him to say…" aria-label="What the bust says"></textarea>
+  <div class="say">
+   <textarea id="text" maxlength="240" enterkeyhint="go" placeholder="Type something for him to say…" aria-label="What the bust says"></textarea>
+   <button class="go" id="go">Speak</button>
+  </div>
   <div class="row"><div class="chips" id="lines"></div><span class="count" id="count">0 / 240</span></div>
-  <button class="go" id="go">Speak</button>
   <p class="note" id="status" role="status"></p>
  </section>
+ <p class="more">voice and sculpt below ↓</p>
+ </div>
 
  <section class="step">
   <h2><b>2</b> Whose voice</h2>
@@ -125,6 +138,6 @@ footer a{color:var(--gold)}
   The head is a sculpt of Sam Ling, built from video in <a href="https://linglab.org/scultera/sam.html">Scultera</a>; the four takes are its four attempts, worst to least bad. The mouth shapes are real frames from those videos (his yawn, his grin) pushed past where his face stopped. The voice is synthetic and is not Sam's. He did not say whatever you just typed.
  </footer>
 </main>
-<script type="module" src="./app.js?v=4"></script>
+<script type="module" src="./app.js?v=5"></script>
 </body>
 </html>
