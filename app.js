@@ -7,6 +7,7 @@ import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import SamJs from './vendor/sam.js?v=1';
 import './vendor/invisible-hands.js?v=1';
+import {parseUltraStar, layoutSong, samSing} from './karaoke.js?v=1';
 
 const QS = new URLSearchParams(location.search);
 const RELAY = (QS.get('relay') || 'https://rightmare-relay.samuelling.workers.dev').replace(/\/$/, '');
@@ -363,7 +364,8 @@ function loadDeviceVoices() {if (!('speechSynthesis' in window)) return; S.devVo
 const cap = $('cap'), goBtn = $('go'), statusEl = $('status');
 const esc = s => s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
 function setStatus(t, warn) {statusEl.textContent = t || ''; statusEl.className = 'note' + (warn ? ' warn' : '');}
-function busy(b, label) {goBtn.classList.toggle('busy', b); goBtn.textContent = label || (b ? 'Stop' : 'Speak');}
+let mode = 'say';
+function busy(b, label) {goBtn.classList.toggle('busy', b); goBtn.textContent = label || (b ? 'Stop' : mode === 'sing' ? 'Sing' : 'Speak');}
 function stopSpeaking() {
  const sp = S.speaking; if (!sp) return; S.speaking = null;
  try {sp.src && sp.src.stop();} catch {}
@@ -372,9 +374,12 @@ function stopSpeaking() {
 }
 let capShown = -2;
 function showCaption(tl, i, done) {
- const j = done ? tl.n : i < 0 ? 0 : (() => {let k = i + 1; while (k < tl.n && tl.str[k] !== ' ') k++; return k;})();
- if (j === capShown && !done) return; capShown = done ? -2 : j;
- cap.innerHTML = done ? esc(tl.str) : `<span class="said">${esc(tl.str.slice(0, j))}</span><i></i>${esc(tl.str.slice(j))}`;
+ let a = 0, b = tl.n;
+ if (tl.lines) {const L = tl.lines.find(l => i < l[1]) || tl.lines[tl.lines.length - 1]; if (L) [a, b] = L; while (a < b && /\s/.test(tl.str[a])) a++;}
+ if (done) {capShown = -2; cap.innerHTML = tl.lines ? `<span class="idle">♪ ${esc(tl.title || 'the end')}</span>` : esc(tl.str); cap.scrollTop = 0; return;}
+ let j = a; if (i >= a) {j = Math.min(b, i + 1); while (j < b && !/\s/.test(tl.str[j])) j++;}
+ const key = a * 100000 + j; if (key === capShown) return; capShown = key;
+ cap.innerHTML = `<span class="said">${esc(tl.str.slice(a, j))}</span><i></i>${esc(tl.str.slice(j, b))}`;
  const mk = cap.querySelector('i'); cap.scrollTop = mk ? Math.max(0, mk.offsetTop - mk.offsetHeight * 0.2 - parseFloat(getComputedStyle(cap).lineHeight)) : 0;   // two lines, following the word
 }
 const SLOW = +(QS.get('slow') || 1);   // test aid: run the mouth in slow motion
@@ -394,6 +399,55 @@ async function elevenSpeak(text, voiceId) {
  return {b64: j.audio, align: j.alignment};
 }
 function b64buf(b64) {const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer;}
+
+/* ------------------------------------------------------------------ horror karaoke */
+let SONGS = [];
+function songTimeline(lay, title) {
+ const tl = buildTimeline(lay.str, {characters: lay.str.split(''), character_start_times_seconds: lay.t0, character_end_times_seconds: lay.t1});
+ tl.lines = lay.lines; tl.pitch = lay.pitchOf; tl.title = title; return tl;
+}
+async function sing(id) {
+ if (goBtn.classList.contains('busy')) {S.cancel = true; if (S.speaking) stopSpeaking(); else busy(false); return;}
+ setStatus(''); S.cancel = false; bringIntoView();
+ const ac = audio(), pick = id || $('song').value;
+ try {
+  let text, music = null;
+  if (pick === 'own') {
+   const f = $('ustxt').files[0]; if (!f) {setStatus('Choose an UltraStar .txt song file first.', true); return;}
+   text = await f.text(); music = $('usaudio').files[0] || null;
+  } else {
+   const sg = SONGS.find(x => x.id === pick) || SONGS[0]; if (!sg) {setStatus('The songs did not load.', true); return;}
+   text = await (await fetch(sg.file)).text();
+  }
+  const song = parseUltraStar(text), title = song.title + (song.artist ? ' · ' + song.artist : '');
+  busy(true, 'Wait');
+  if (music) {                                             // their recording plays; he mouths the words on their notes
+   const buf = await ac.decodeAudioData(await music.arrayBuffer()); if (S.cancel) {busy(false); return;}
+   const tl = songTimeline(layoutSong(song, 0), title); tl.dur = buf.duration;
+   const src = ac.createBufferSource(); src.buffer = buf; src.connect(analyser);
+   const at = ac.currentTime + 0.08; src.start(at); src.onended = () => {if (S.speaking && S.speaking.src === src) finish();};
+   begin(tl, () => ac.currentTime - at, {src, heard: true});
+  } else {                                                 // no recording: SAM sings the notes himself
+   await new Promise(r => setTimeout(r, 30)); if (S.cancel) {busy(false); return;}
+   const c = $('voice').value, r = samSing(SamJs, song, SAM_VOICES.find(v => 'sam:' + v.id === c) || SAM_VOICES[0]);
+   const ab = ac.createBuffer(1, r.audio.length, SAM_SR); ab.copyToChannel(r.audio, 0);
+   const tl = songTimeline(r.lay, title); tl.dur = ab.duration;
+   const src = ac.createBufferSource(); src.buffer = ab; src.connect(analyser);
+   const at = ac.currentTime + 0.08; src.start(at); src.onended = () => {if (S.speaking && S.speaking.src === src) finish();};
+   begin(tl, () => ac.currentTime - at, {src, heard: true, frames: r.frames});
+  }
+ } catch (e) {busy(false); setStatus(e.message || 'Could not read that song.', true);}
+}
+function songNote() {
+ const own = $('song').value === 'own'; $('own').hidden = !own;
+ $('songNote').textContent = own ? 'With the music file he mouths along to it. Without one, SAM sings the notes. Your files stay on this device.' : 'SAM sings it himself, an octave or two down, with a reed organ for company.';
+}
+function setMode(m) {
+ if (goBtn.classList.contains('busy')) {S.cancel = true; if (S.speaking) stopSpeaking();}
+ mode = m; document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
+ $('sayBox').hidden = m !== 'say'; $('singBox').hidden = m !== 'sing'; $('sayRow').hidden = m !== 'say';
+ $('stepLabel').textContent = m === 'sing' ? 'What he sings' : 'What he says'; busy(false); setStatus('');
+}
 
 async function speak() {
  if (goBtn.classList.contains('busy')) {S.cancel = true; if (S.pending) {S.pending.onend = S.pending.onerror = null; S.pending = null; try {speechSynthesis.cancel();} catch {}} if (S.speaking) stopSpeaking(); else busy(false); return;}
@@ -603,9 +657,10 @@ renderer.setAnimationLoop(() => {
    talking = 1;
    if (inside && tl.wordStart[i] && sp.lastWord !== i) {            // each word nudges the head
     sp.lastWord = i; const a = tw * (0.5 + p) * (1 + shout);
-    head.nodT = (2.2 + Math.random() * 3) * a; head.turnT = (Math.random() - 0.5) * 9 * a; head.tiltT = (Math.random() - 0.5) * 7 * a;
+    if (!tl.pitch) head.nodT = (2.2 + Math.random() * 3) * a; head.turnT = (Math.random() - 0.5) * 9 * a; head.tiltT = (Math.random() - 0.5) * 7 * a;
     if (Math.random() < 0.07 * p * tw + 0.1 * shout * p) {head.snap = 0.16; head.tiltT = (Math.random() < 0.5 ? -1 : 1) * (10 + 12 * p) * tw;}
    }
+   if (tl.pitch) {head.nodT = -8 * tl.pitch[i] * tw * (0.5 + p) * (inside ? 1 : 0.5); if (inside) tgt.brows += Math.max(0, tl.pitch[i]) * 0.55;}   // high notes: chin up, brows up
    showCaption(tl, inside ? i : i - 1);
   }
  } else {
@@ -670,7 +725,16 @@ $('text').addEventListener('input', () => {              // he reads what you ar
  if (Math.random() < 0.4) microFlick('brows', rnd(0.1, 0.2), 0.1, 0.15, 0.5);
 });
 $('text').addEventListener('keydown', e => {if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {e.preventDefault(); speak();}});
-goBtn.onclick = speak;
+goBtn.onclick = () => (mode === 'sing' ? sing() : speak());
+document.querySelectorAll('#mode button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+$('song').addEventListener('change', songNote);
+for (const [inp, lab, empty] of [['ustxt', 'ustxtName', 'Song file (.txt)'], ['usaudio', 'usaudioName', 'Music (optional)']]) $(inp).addEventListener('change', () => {const f = $(inp).files[0]; $(lab).textContent = f ? f.name : empty; $(lab).parentElement.classList.toggle('set', !!f);});
+fetch('songs/index.json?v=1').then(r => r.json()).then(list => {
+ SONGS = list; const sel = $('song'), g = document.createElement('optgroup'); g.label = 'Old songs, sung by SAM';
+ list.forEach(x => {const o = document.createElement('option'); o.value = x.id; o.textContent = x.title + ' · ' + x.by; g.appendChild(o);}); sel.appendChild(g);
+ const o = document.createElement('option'); o.value = 'own'; o.textContent = 'Your own UltraStar file…'; sel.appendChild(o); songNote();
+ if (QS.get('mode') === 'sing') setMode('sing');
+}).catch(() => {});
 $('key').value = store.get('key') || '';
 $('key').addEventListener('change', () => {store.set('key', ownKey() || null); S.keyError = false; fetchEleven();});
 $('voice').addEventListener('change', () => {store.set('voice2', $('voice').value); voiceNote();});
@@ -717,4 +781,4 @@ if (hands) {
  if (new URLSearchParams(location.search).has('room')) $('workshop').open = true;
 }
 let fpsN = 0, fpsT = performance.now(); (function tick() {fpsN++; requestAnimationFrame(tick);})();
-window.RM = {samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, life, lifeTick, hands, get cur() {return cur;}, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
+window.RM = {sing, setMode, samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, life, lifeTick, hands, get cur() {return cur;}, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};

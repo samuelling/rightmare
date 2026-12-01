@@ -1,0 +1,65 @@
+#TITLE:Daisy Bell
+#ARTIST:Harry Dacre, 1892
+#LANGUAGE:English
+#CREATOR:Rightmare (transcription CC0)
+#BPM:126
+#GAP:0
+: 0 11 7  Dai
+: 12 11 4 sy
+: 24 11 0  Dai
+: 36 11 -5 sy
+- 48
+: 48 3 -3  give
+: 52 3 -1  me
+: 56 3 0  your
+: 60 7 -3  an
+: 68 3 0 swer
+: 72 19 -5  do
+- 96
+: 96 11 2  I'm
+: 108 11 7  half
+: 120 11 4  cra
+: 132 11 0 zy
+- 144
+: 144 3 -3  all
+: 148 3 -1  for
+: 152 3 0  the
+: 156 7 2  love
+: 164 3 4  of
+: 168 19 2  you
+- 188
+: 188 3 4  It
+: 192 3 5  won't
+: 196 3 4  be
+: 200 3 2  a
+: 204 7 7  sty
+: 212 3 4 lish
+: 216 3 2  mar
+: 220 15 0 riage
+- 236
+: 236 3 2  I
+: 240 7 4  can't
+: 248 3 0  af
+: 252 7 -3 ford
+: 260 3 0  a
+: 264 3 -3  car
+: 268 15 -5 riage
+- 284
+: 284 3 -5  but
+: 288 7 0  you'll
+: 296 3 4  look
+: 300 7 2  sweet
+: 308 3 -5  up
+: 312 7 0 on
+: 320 3 4  the
+: 324 3 2  seat
+: 328 3 4  of
+: 332 3 5  a
+- 336
+: 336 3 7  bi
+: 340 3 4 cy
+: 344 3 0 cle
+: 348 7 2  built
+: 356 3 -5  for
+: 360 19 0  two
+E

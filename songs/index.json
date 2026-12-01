@@ -1,0 +1,26 @@
+[
+ {
+  "id": "daisy",
+  "title": "Daisy Bell",
+  "by": "Harry Dacre, 1892",
+  "file": "songs/daisy.txt"
+ },
+ {
+  "id": "grace",
+  "title": "Amazing Grace",
+  "by": "John Newton, 1779",
+  "file": "songs/grace.txt"
+ },
+ {
+  "id": "row",
+  "title": "Row, Row, Row Your Boat",
+  "by": "traditional, 1852",
+  "file": "songs/row.txt"
+ },
+ {
+  "id": "twinkle",
+  "title": "Twinkle, Twinkle, Little Star",
+  "by": "Jane Taylor, 1806",
+  "file": "songs/twinkle.txt"
+ }
+]

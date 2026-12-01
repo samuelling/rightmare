@@ -1,0 +1,45 @@
+#TITLE:Amazing Grace
+#ARTIST:John Newton, 1779
+#LANGUAGE:English
+#CREATOR:Rightmare (transcription CC0)
+#BPM:84
+#GAP:0
+: 0 3 2  A
+: 4 7 7 ma
+: 12 2 11 zing
+: 14 2 7 ~
+: 16 7 11  grace
+: 24 3 9  how
+: 28 7 7  sweet
+: 36 3 4  the
+: 40 7 2  sound
+- 48
+: 48 3 2  that
+: 52 7 7  saved
+: 60 2 11  a
+: 62 2 7 ~
+: 64 7 11  wretch
+: 72 3 9  like
+: 76 19 14  me
+- 96
+: 96 3 11  I
+: 100 5 14  once
+: 106 2 11 ~
+: 108 2 14  was
+: 110 2 11 ~
+: 112 7 7  lost
+: 120 3 2  but
+: 124 5 4  now
+: 130 2 7 ~
+: 132 2 7  am
+: 134 2 4 ~
+: 136 7 2  found
+- 144
+: 144 3 2  was
+: 148 7 7  blind
+: 156 2 11  but
+: 158 2 7 ~
+: 160 7 11  now
+: 168 3 9  I
+: 172 19 7  see
+E

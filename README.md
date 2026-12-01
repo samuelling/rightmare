@@ -18,6 +18,15 @@ Live at https://linglab.org/rightmare/
 
 Rightmare has [Invisible Hands](https://linglab.org/invisiblehands/) in it (`vendor/invisible-hands.js`; the panel is at the bottom of the Workshop). Anyone in the same room can turn Possession, Jaw travel, Throat light, Head twitch and Voice from below, turn his head, and make him yawn, grin, blink or stare. He publishes four outputs others can plug in: Mouth open, Grin, Speaking, and Eyes (left to right). Nothing that speaks, loads a take, or touches the ElevenLabs key is exposed. `?room=<code>` joins a room and opens the Workshop.
 
+## Sing mode (horror karaoke)
+
+Sing mode reads songs in the UltraStar `.txt` karaoke format (the format of UltraStar Deluxe, Vocaluxe and Performous: one line per note with a start beat, a length, a pitch and a syllable). `karaoke.js` holds the parser and the singer.
+
+- **Bundled songs** (`songs/`): Daisy Bell (1892), Amazing Grace (1779), Row, Row, Row Your Boat (1852) and Twinkle, Twinkle, Little Star (1806). Words and tunes are in the public domain; the transcriptions are ours (`tools/make_songs.py`), released under CC0. There are no recordings: SAM sings them.
+- **How SAM sings:** each word goes through SAM's own text-to-phoneme rules and is split into one group of phonemes per note. The vowel is repeated until the syllable fills the note, SAM's pitch is set to the nearest whole-number period, and the result is resampled by a percent or two to land on the note. SAM is only in tune low down, so songs are moved down by whole octaves until the top note is at or under G3. A soft reed organ doubles the tune an octave up.
+- **Your own song:** choose an UltraStar `.txt`, and optionally the music file. With music, the recording plays and he mouths each syllable on its note, holding the vowel, with the loudness of the recording setting how far the jaw drops. Without music, SAM sings the notes. Files are read in the browser and are not uploaded anywhere.
+- High notes tip his chin and brows up.
+
 ## The voice relay
 
 `relay/` is a small Cloudflare Worker that holds the ElevenLabs key. It speaks lines of up to 240 characters, only in ElevenLabs' stock voices (never voices cloned or designed on the account), a few lines per visitor per ten minutes, with a daily character ceiling. The limits are in `relay/wrangler.toml`. It does not store what people type.
