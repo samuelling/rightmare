@@ -6,6 +6,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import SamJs from './vendor/sam.js?v=1';
+import './vendor/invisible-hands.js?v=1';
 
 const QS = new URLSearchParams(location.search);
 const RELAY = (QS.get('relay') || 'https://rightmare-relay.samuelling.workers.dev').replace(/\/$/, '');
@@ -678,5 +679,42 @@ fetchEleven();
 $('text').value = QS.get('say') || ''; count();
 if (!QS.has('say') && matchMedia('(hover: hover) and (pointer: fine)').matches) $('text').focus({preventScroll: true});   // on a computer, start with the real cursor in the box
 chooseTake(+(QS.get('take') || store.get('take') || 4));
+
+/* ------------------------------------------------------------------ Invisible Hands: let other apps turn his dials */
+const lin = (v, lo, hi) => lo + clamp(v) * (hi - lo), unlin = (x, lo, hi) => clamp((x - lo) / (hi - lo));
+function slider(id, lo, hi, label) {          // a Workshop slider, as a knob others can turn
+ const el = $(id);
+ return {id, label, get: () => unlin(+el.value, lo, hi), set: v => {el.value = Math.round(lin(v, lo, hi)); el.dispatchEvent(new Event('input'));}};
+}
+const hands = globalThis.InvisibleHands ? InvisibleHands.create({
+ app: 'rightmare', name: 'Rightmare',
+ params: [
+  slider('poss', 0, 100, 'Possession'), slider('gape', 50, 200, 'Jaw travel'), slider('glow', 0, 200, 'Throat light'),
+  slider('twitch', 0, 200, 'Head twitch'), slider('sub', 0, 100, 'Voice from below'),
+  {id: 'turn', label: 'Turn his head', get: () => unlin(look.yawT, -60, 60), set: v => {look.yawT = lin(v, -60, 60); look.idle = 0;}},
+  {id: 'yawn', label: 'Yawn', kind: 'trig', get: () => 0, set: v => {if (v > 0.5 && emote.yawn <= 0) emote.yawn = 2.6;}},
+  {id: 'grin', label: 'Grin', kind: 'trig', get: () => 0, set: v => {if (v > 0.5 && emote.grin <= 0) emote.grin = 2.4;}},
+  {id: 'blink', label: 'Blink', kind: 'trig', get: () => 0, set: v => {if (v > 0.5 && blink.t < 0) {blink.t = 0; blink.dur = 0.2; blink.amp = 1;}}},
+  {id: 'stare', label: 'Stare', kind: 'trig', get: () => 0, set: v => {if (v > 0.5 && life.stare <= 0) {life.stare = 7; blink.next = 99;}}},
+ ],
+ outs: [
+  {id: 'mouth', label: 'Mouth open', get: () => clamp(Wt.open / 1.4)},
+  {id: 'grin', label: 'Grin', get: () => clamp((Wt.wide + Wt.smile) / 1.2)},
+  {id: 'speaking', label: 'Speaking', get: () => S.speaking ? 1 : 0},
+  {id: 'eyes', label: 'Eyes (left to right)', get: () => clamp(0.5 + (gaze.yaw + life.sac.yaw) / 60)},
+ ],
+}) : null;
+if (hands) {
+ for (const id of ['poss', 'gape', 'glow', 'twitch', 'sub']) {
+  $(id).addEventListener('input', e => {if (e.isTrusted) hands.recenter(id);});    // your own hand wins; a running swing follows it
+  $(id).parentElement.querySelector('span').append(' ', hands.tag(id));
+ }
+ canvas.addEventListener('pointerdown', () => hands.recenter('turn'));
+ $('yawn').append(' ', hands.tag('yawn')); $('grin').append(' ', hands.tag('grin'));
+ const box = document.createElement('div'); box.className = 'hands-box';
+ const h = document.createElement('p'); h.className = 'note'; h.textContent = 'Invisible Hands: let another app, or someone in another tab or country, turn these dials, make him yawn, grin, blink or stare, and turn his head. His mouth and eyes come out as signals they can use.';
+ box.append(h, hands.panel()); $('workshop').append(box);
+ if (new URLSearchParams(location.search).has('room')) $('workshop').open = true;
+}
 let fpsN = 0, fpsT = performance.now(); (function tick() {fpsN++; requestAnimationFrame(tick);})();
-window.RM = {samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, life, lifeTick, get cur() {return cur;}, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
+window.RM = {samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, life, lifeTick, hands, get cur() {return cur;}, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};

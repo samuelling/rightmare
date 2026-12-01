@@ -14,6 +14,10 @@ Live at https://linglab.org/rightmare/
 - **Idle life.** When nobody is making him talk he is still never quite still (`lifeTick` in `app.js`). His eyes make small drifts around you, glance away and come back, and now and then lock on and stop blinking for several seconds. His head settles into a new slightly-off position every few seconds while his eyes stay on you. Blinks vary: some slow, some half-way, the odd double. Micro-expressions are kept small enough that you are not sure you saw them (a brow flick, the corners of the mouth, lips pressing, lids tightening, lips parting as if to speak), natural in shape but wrong in timing: a smile that meets a frown, a flick repeated exactly, a smile that arrives too slowly to see arriving. He glances down at the box while you type. The Possession dial makes these more frequent and more wrong, not bigger. `?still` turns all of it off.
 - **The throat** is a dark shell inside the head that lights up as the jaw opens. Without it you would see through the mouth and out the back of his skull.
 
+## Invisible Hands
+
+Rightmare has [Invisible Hands](https://linglab.org/invisiblehands/) in it (`vendor/invisible-hands.js`; the panel is at the bottom of the Workshop). Anyone in the same room can turn Possession, Jaw travel, Throat light, Head twitch and Voice from below, turn his head, and make him yawn, grin, blink or stare. He publishes four outputs others can plug in: Mouth open, Grin, Speaking, and Eyes (left to right). Nothing that speaks, loads a take, or touches the ElevenLabs key is exposed. `?room=<code>` joins a room and opens the Workshop.
+
 ## The voice relay
 
 `relay/` is a small Cloudflare Worker that holds the ElevenLabs key. It speaks lines of up to 240 characters, only in ElevenLabs' stock voices (never voices cloned or designed on the account), a few lines per visitor per ten minutes, with a daily character ceiling. The limits are in `relay/wrangler.toml`. It does not store what people type.
