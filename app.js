@@ -162,7 +162,7 @@ function applyPoses(T) {
 /* ------------------------------------------------------------------ text to mouth shapes */
 // one mouth shape per letter: crude, but it is driven by the real timing of each character
 const VIS = {
- _: {}, A: {open: 0.80}, E: {open: 0.42, wide: 0.45}, I: {wide: 0.85, open: 0.14}, O: {open: 0.52, round: 0.7}, U: {round: 1.0, open: 0.10},
+ _: {}, A: {open: 0.92}, E: {open: 0.50, wide: 0.45}, I: {wide: 0.85, open: 0.18}, O: {open: 0.62, round: 0.7}, U: {round: 1.0, open: 0.10},
  M: {press: 1.0}, F: {press: 0.45, wide: 0.2, open: 0.05}, L: {open: 0.30, wide: 0.2}, S: {wide: 0.5, open: 0.07}, R: {round: 0.55, open: 0.18},
  K: {open: 0.30}, C: {round: 0.65, open: 0.18}, T: {open: 0.16, wide: 0.16},
 };
@@ -253,7 +253,7 @@ function loudness() {                          // 0..1, how loud the voice is ri
 }
 
 /* ------------------------------------------------------------------ voices */
-const S = {elVoices: [], devVoices: [], elVia: null, speaking: null};
+const S = {elVoices: [], devVoices: [], elVia: null, speaking: null, pending: null};
 const ownKey = () => ($('key').value || '').trim();
 async function fetchEleven() {
  S.elVoices = []; S.elVia = null;
@@ -324,7 +324,7 @@ async function elevenSpeak(text, voiceId) {
 function b64buf(b64) {const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer;}
 
 async function speak() {
- if (S.speaking || goBtn.classList.contains('busy')) {S.cancel = true; stopSpeaking(); return;}
+ if (goBtn.classList.contains('busy')) {S.cancel = true; if (S.pending) {S.pending.onend = S.pending.onerror = null; S.pending = null; try {speechSynthesis.cancel();} catch {}} if (S.speaking) stopSpeaking(); else busy(false); return;}
  const text = $('text').value.replace(/\s+/g, ' ').trim().slice(0, MAXLEN);
  if (!text) {setStatus('Type something first.'); $('text').focus(); return;}
  setStatus(''); S.cancel = false;
@@ -346,14 +346,19 @@ async function speak() {
  if (choice.startsWith('dev:') && 'speechSynthesis' in window) {
   const u = new SpeechSynthesisUtterance(text), v = S.devVoices.find(x => 'dev:' + x.voiceURI === choice);
   if (v) {u.voice = v; u.lang = v.lang;} u.rate = rate; u.pitch = clamp(1 - 0.55 * poss(), 0.2, 2); if (QS.has('quiet')) u.volume = 0;
-  let t0 = performance.now(), started = false; const sp = {utter: u};
-  u.onstart = () => {started = true; t0 = performance.now();};
-  u.onboundary = e => {if (e.charIndex != null && e.charIndex < tl.n) t0 = performance.now() - tl.t0[e.charIndex] * 1000;};   // re-sync on every word
-  u.onend = () => {if (S.speaking && S.speaking.utter === u) finish();};
-  u.onerror = () => {if (S.speaking && S.speaking.utter === u && !started) {S.speaking.utter = null; S.speaking.silent = true; t0 = performance.now(); setStatus('This device would not speak, so he is mouthing it.', true);}};
-  try {speechSynthesis.cancel(); speechSynthesis.speak(u);} catch {}
-  begin(tl, () => (performance.now() - t0) / 1000, sp);
-  setTimeout(() => {if (S.speaking && S.speaking.utter === u && !started && !speechSynthesis.speaking) {S.speaking.utter = null; S.speaking.silent = true; t0 = performance.now(); setStatus('This device would not speak, so he is mouthing it.', true);}}, 1800);
+  let t0 = 0, started = false;
+  const start = silent => {
+   if (started || S.pending !== u) return; started = true; S.pending = null; t0 = performance.now();
+   begin(tl, () => (performance.now() - t0) / 1000, {utter: silent ? null : u, silent});
+   if (silent) setStatus('This device would not speak, so he is mouthing it.', true);
+  };
+  u.onstart = () => start(false);
+  u.onboundary = e => {if (started && e.charIndex != null && e.charIndex < tl.n) t0 = performance.now() - tl.t0[e.charIndex] * 1000;};   // re-sync on every word
+  u.onend = () => {if (S.speaking && S.speaking.utter === u) finish(); else if (S.pending === u) start(true);};
+  u.onerror = () => {if (S.pending === u) start(true);};
+  S.pending = u; busy(true, 'Clearing his throat…');
+  try {speechSynthesis.cancel(); speechSynthesis.speak(u);} catch {start(true);}
+  setTimeout(() => {if (S.pending === u) {if (speechSynthesis.speaking && !speechSynthesis.pending) start(false); else {u.onend = u.onerror = null; try {speechSynthesis.cancel();} catch {} start(true);}}}, 1400);
   return;
  }
  const t0 = performance.now(); begin(tl, () => (performance.now() - t0) / 1000, {silent: true});
@@ -412,7 +417,7 @@ const tgt = {};
 renderer.setAnimationLoop(() => {
  const dt = Math.min(0.05, clock.getDelta()); tAll += dt;
  if (!visible || !cur) return;
- const T = cur, p = poss(), G = gapeV() / 100 * (1 + 0.85 * p), tw = twitchV() / 100;
+ const T = cur, p = poss(), G = gapeV() / 100 * (1 + 1.1 * p), tw = twitchV() / 100;
  for (const n of POSE_NAMES) tgt[n] = 0;
  let talking = 0, shout = 0;
  const sp = S.speaking;
@@ -425,6 +430,8 @@ renderer.setAnimationLoop(() => {
    const v = inside ? VIS[tl.vis[i]] : VIS._; shout = tl.emph[i] ? 1 : 0;
    const drive = sp.heard ? clamp(0.25 + amp * 1.1, 0, 1.25) : amp;
    for (const k in v) tgt[k] += v[k] * (k === 'press' ? 1 : drive);
+   sp.jaw = Math.max(v.open || 0, (sp.jaw || 0) * Math.exp(-dt * 4.5)); if (!inside || tl.str[i] === ' ') sp.jaw *= Math.exp(-dt * 14);
+   if (inside && !v.press) tgt.open = Math.max(tgt.open, sp.jaw * 0.55 * drive);                 // the jaw does not shut between vowels
    tgt.open *= G * (1 + 0.35 * shout); tgt.wide *= 1 + 0.6 * p; tgt.round *= 1 + 0.3 * p;
    if (sp.heard && amp > 0.12 && inside) tgt.open = Math.max(tgt.open, amp * 0.16 * G);    // any sound at all parts the lips
    tgt.brows += (tl.ask[i] ? 0.9 : 0) + shout * 0.7 * (0.4 + p);
