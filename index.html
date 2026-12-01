@@ -20,6 +20,7 @@ main{max-width:620px;margin:0 auto;padding:0 16px 60px}
 .frame{flex:1 1 0;min-height:190px;display:grid;place-items:center;container-type:size}
 h1{flex:none;font-size:clamp(22px,6.4vw,44px);letter-spacing:.34em;text-indent:.34em;font-weight:500;margin:2px 0 0;text-align:center;color:var(--gold);text-shadow:0 0 28px rgba(216,53,28,.35)}
 .sub{flex:none;text-align:center;color:var(--dim);font-style:italic;margin:0 0 6px;font-size:13.5px}
+.sub a{color:var(--gold);font-style:normal;font-family:var(--sans);font-size:12.5px;font-weight:600;white-space:nowrap;margin-left:4px;padding:6px 0;text-underline-offset:3px}
 .tondo{position:relative;width:min(100%,540px);aspect-ratio:1;margin:0 auto;user-select:none;-webkit-user-select:none}
 @supports (width:1cqh){.tondo{width:min(100cqw,100cqh,540px)}}
 .tondo canvas{position:absolute;left:8.5%;top:8.5%;width:83%;height:83%;border-radius:50%;display:block;background:#0a0d18;touch-action:pan-y;cursor:grab}
@@ -73,7 +74,7 @@ footer a{color:var(--gold)}
 <main>
  <div class="stage">
  <h1>Rightmare</h1>
- <p class="sub">Type a line. The bust says it.</p>
+ <p class="sub">Type a line. He says it. <a href="https://linglab.org/scultera/#why">Why is this happening?</a></p>
  <div class="frame">
  <div class="tondo" id="tondo">
   <canvas id="c" aria-label="A sculpted bust of Sam Ling in a round frame. Drag sideways to turn it."></canvas>
@@ -135,7 +136,7 @@ footer a{color:var(--gold)}
  </details>
 
  <footer>
-  The head is a sculpt of Sam Ling, built from video in <a href="https://linglab.org/scultera/sam.html">Scultera</a>; the four takes are its four attempts, worst to least bad. The mouth shapes are real frames from those videos (his yawn, his grin) pushed past where his face stopped. The default voice is SAM, a 1982 home-computer speech synthesizer (JavaScript port by Christian Schiffler); no voice here is Sam's own. He did not say whatever you just typed.
+  The head is a sculpt of Sam Ling, built from video in <a href="https://linglab.org/scultera/">Scultera</a>; the four takes are its four attempts, worst to least bad. The mouth shapes are real frames from those videos (his yawn, his grin) pushed past where his face stopped. The default voice is SAM, a 1982 home-computer speech synthesizer (JavaScript port by Christian Schiffler); no voice here is Sam's own. He did not say whatever you just typed. <a href="https://linglab.org/scultera/#why">Why is this happening?</a>
  </footer>
 </main>
 <script type="module" src="./app.js?v=7"></script>
