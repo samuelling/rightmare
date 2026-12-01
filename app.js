@@ -68,9 +68,9 @@ uniform sampler2D uTex; uniform float uHasTex; uniform float uGlow; uniform vec3
 #elif defined( USE_COLOR )
  diffuseColor.rgb *= vColor;
 #endif
- diffuseColor.rgb *= 1.0 - 0.82 * vMouth;`)
+ diffuseColor.rgb *= 1.0 - 0.93 * vMouth;`)
    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
- totalEmissiveRadiance += uGlowC * (vMouth * uGlow * 0.3) + vec3(0.0, uDbg * vMouth, 0.0);`);
+ totalEmissiveRadiance += uGlowC * (vMouth * uGlow * 0.12) + vec3(0.0, uDbg * vMouth, 0.0);`);
  };
  mat.customProgramCacheKey = () => 'rm' + T.id + kind; mat.needsUpdate = true;
 }
@@ -345,7 +345,7 @@ async function speak() {
  const rate = 0.95, tl = buildTimeline(text, null, rate * 1.05);
  if (choice.startsWith('dev:') && 'speechSynthesis' in window) {
   const u = new SpeechSynthesisUtterance(text), v = S.devVoices.find(x => 'dev:' + x.voiceURI === choice);
-  if (v) {u.voice = v; u.lang = v.lang;} u.rate = rate; u.pitch = clamp(1 - 0.55 * poss(), 0.2, 2);
+  if (v) {u.voice = v; u.lang = v.lang;} u.rate = rate; u.pitch = clamp(1 - 0.55 * poss(), 0.2, 2); if (QS.has('quiet')) u.volume = 0;
   let t0 = performance.now(), started = false; const sp = {utter: u};
   u.onstart = () => {started = true; t0 = performance.now();};
   u.onboundary = e => {if (e.charIndex != null && e.charIndex < tl.n) t0 = performance.now() - tl.t0[e.charIndex] * 1000;};   // re-sync on every word
@@ -472,9 +472,9 @@ renderer.setAnimationLoop(() => {
  U.glow.value = glow * 2.2;
  const stretch = 0.034 * clamp(Wt.open, 0, 2);
  T.cav.scale.set(0.036, 0.042 + stretch * 0.5, 0.046); tmp.copy(T.cavC); tmp.y -= stretch * 0.5; T.cav.position.copy(tmp.sub(T.pivotV).applyQuaternion(qH).add(T.pivotV)); T.cav.quaternion.copy(qH);
- T.cav.material.color.setRGB(0.05 + glow * 3.2, 0.006 + glow * 0.55, 0.004 + glow * 0.08);
+ T.cav.material.color.setRGB(0.05 + glow * 5.5, 0.006 + glow * 1.25, 0.004 + glow * 0.16);
  tmp.copy(T.mouthC); tmp.y -= 0.004; tmp.z += 0.012; tmp.sub(T.pivotV).applyQuaternion(qH).applyAxisAngle(YA, rad(look.yaw)).add(T.pivotV);
- throat.position.copy(tmp); throat.intensity = glow * 0.2;
+ throat.position.copy(tmp); throat.intensity = glow * 0.07;
  under.intensity = (talking * 0.2 + openAmt * 0.25) * p * (glowV() / 100) * fl * 0.1;
  dishMat.emissive.setRGB(0.5, 0.04, 0.015).multiplyScalar(glow * 0.012);
  renderer.render(scene, camera);
@@ -495,4 +495,5 @@ if ('speechSynthesis' in window) {loadDeviceVoices(); speechSynthesis.addEventLi
 fetchEleven();
 $('text').value = QS.get('say') || ''; count();
 chooseTake(+(QS.get('take') || store.get('take') || 4));
-window.RM = {TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
+let fpsN = 0, fpsT = performance.now(); (function tick() {fpsN++; requestAnimationFrame(tick);})();
+window.RM = {fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
