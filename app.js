@@ -1,0 +1,498 @@
+// Rightmare: a sculpted bust of Sam Ling says what you type.
+// The mouth is driven by a handful of real frames from the Scultera clips (the yawn, the grin, the pucker),
+// blended per letter and pushed past where his face actually stopped.
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+
+const QS = new URLSearchParams(location.search);
+const RELAY = (QS.get('relay') || 'https://rightmare-relay.samuelling.workers.dev').replace(/\/$/, '');
+const MAXLEN = 240;
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const rad = THREE.MathUtils.degToRad;
+const store = {get(k) {try {return localStorage.getItem('rightmare.' + k);} catch {return null;}}, set(k, v) {try {v == null ? localStorage.removeItem('rightmare.' + k) : localStorage.setItem('rightmare.' + k, v);} catch {}}};
+
+/* ------------------------------------------------------------------ takes */
+const smooth = x => {x = clamp(x); return x * x * (3 - 2 * x);};
+const TAKES = [
+ {id: 1, file: 'take1.glb', poses: 'take1', sub: 'nine photos', roman: 'I', src: 'SCULPTED FROM NINE PHOTOS', pivot: [0, -0.10, -0.06], neck: y => Math.pow(clamp((y + 0.16) / 0.10), 1.5), maxOpen: 1.75, cam: [0, -0.028, -0.02, 0.80]},
+ {id: 2, file: 'take2.glb', poses: 'take2', sub: '12 s selfie', roman: 'II', src: 'SCULPTED FROM A SELFIE CLIP', pivot: [0, -0.10, -0.08], neck: y => smooth((y + 0.19) / 0.07), clay: 0.38, maxOpen: 1.9, cam: [0, -0.034, -0.05, 0.85]},
+ {id: 3, file: 'take3.glb', poses: 'take3', sub: 'chair spin', roman: 'III', src: 'SCULPTED FROM A CHAIR SPIN', pivot: [0, -0.10, -0.08], neck: y => smooth((y + 0.19) / 0.07), clay: 0.38, maxOpen: 1.9, cam: [0, -0.034, -0.05, 0.85]},
+ {id: 4, file: 'take4.glb', poses: 'take4', tex: 'take4_texture.jpg', sub: 'every frame', roman: 'IV', src: 'SCULPTED FROM VIDEO', pivot: [0, -0.10, -0.08], neck: y => smooth((y + 0.19) / 0.07), clay: 0.5, maxOpen: 1.75, cam: [0, -0.038, -0.06, 0.86]},
+];
+// poses a take does not have are built from the ones it does
+const FALLBACK = {round: {open: 0.2, wide: -0.4}, press: {wide: -0.12, open: -0.06}, smile: {wide: 0.7}, laugh: {open: 0.5, wide: 0.6}, frown: {wide: -0.45}, squint: {}, calm: {}, brows: {}, blink: {}};
+
+/* ------------------------------------------------------------------ scene */
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: false, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.15;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x070910);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const camera = new THREE.PerspectiveCamera(24, 1, 0.05, 10);
+const key = new THREE.DirectionalLight(0xfff0dc, 1.3); key.position.set(-0.7, 0.7, 0.9); scene.add(key);
+const rim = new THREE.DirectionalLight(0xbfd0ff, 0.7); rim.position.set(0.6, 0.4, -0.8); scene.add(rim);
+const under = new THREE.PointLight(0xff2a0c, 0, 1.2, 1.6); under.position.set(0, -0.3, 0.32); scene.add(under);
+const throat = new THREE.PointLight(0xff5a1e, 0, 0.085, 1.4); scene.add(throat);
+// the niche: the inside of a glazed dish behind the bust
+const dishMat = new THREE.MeshStandardMaterial({color: 0x0a1230, roughness: 0.3, metalness: 0.0, side: THREE.BackSide});
+const dish = new THREE.Mesh(new THREE.SphereGeometry(0.47, 64, 40), dishMat); dish.position.set(0, -0.03, -0.02); dish.scale.set(1, 1, 0.62); scene.add(dish);
+
+const U = {q: {value: new THREE.Vector4(0, 0, 0, 1)}, glow: {value: 0}, glowC: {value: new THREE.Color(1.0, 0.16, 0.03)}, dbg: {value: QS.get('debug') === 'mouth' ? 1 : 0}};
+const CW = new THREE.Vector3(0, 0, -0.08);
+function patch(mat, o, kind, T) {
+ const inv = o.userData.inv;
+ const u = {uHeadQ: U.q, uPivot: {value: T.pivotV.clone().applyMatrix4(inv)}, uGazeQ: {value: new THREE.Vector4(0, 0, 0, 1)}, uEyeC: {value: new THREE.Vector3()}, uJaw: {value: new THREE.Vector3()},
+  uRestM: {value: o.userData.rest}, uCw: {value: CW}, uTex: {value: T.texture || null}, uHasTex: {value: T.texture ? 1 : 0}, uGlow: U.glow, uGlowC: U.glowC, uDbg: U.dbg};
+ if (kind === 'eye' && T.eyeC[o.name]) u.uEyeC.value.copy(T.eyeC[o.name]).applyMatrix4(inv);
+ o.userData.u = u;
+ mat.onBeforeCompile = sh => {
+  Object.assign(sh.uniforms, u);
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+attribute float headW; attribute float mouthW; uniform vec4 uHeadQ; uniform vec3 uPivot; uniform vec4 uGazeQ; uniform vec3 uEyeC; uniform vec3 uJaw; uniform mat4 uRestM; uniform vec3 uCw; varying vec3 vDir; varying float vMouth;
+vec3 qrot(vec4 q, vec3 v){ return v + 2.0*cross(q.xyz, cross(q.xyz, v) + q.w*v); }`)
+   .replace('#include <defaultnormal_vertex>', `objectNormal = qrot(uGazeQ, objectNormal); objectNormal = normalize(mix(objectNormal, qrot(uHeadQ, objectNormal), headW));
+#include <defaultnormal_vertex>`)
+   .replace('#include <project_vertex>', `vDir = (uRestM * vec4(position,1.0)).xyz - uCw; vMouth = mouthW;
+transformed = qrot(uGazeQ, transformed - uEyeC) + uEyeC + uJaw;
+transformed = mix(transformed, qrot(uHeadQ, transformed - uPivot) + uPivot, headW);
+#include <project_vertex>`);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform sampler2D uTex; uniform float uHasTex; uniform float uGlow; uniform vec3 uGlowC; uniform float uDbg; varying vec3 vDir; varying float vMouth;`)
+   .replace('#include <color_fragment>', `#if defined( USE_COLOR_ALPHA )
+ vec3 dd = normalize(vDir); vec2 tuv = vec2(atan(dd.x, dd.z)*0.15915494+0.5, asin(clamp(dd.y,-1.0,1.0))*0.31830989+0.5);
+ diffuseColor.rgb *= uHasTex > 0.5 ? mix(vColor.rgb, texture2D(uTex, tuv).rgb, vColor.a) : vColor.rgb;
+#elif defined( USE_COLOR )
+ diffuseColor.rgb *= vColor;
+#endif
+ diffuseColor.rgb *= 1.0 - 0.82 * vMouth;`)
+   .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+ totalEmissiveRadiance += uGlowC * (vMouth * uGlow * 0.3) + vec3(0.0, uDbg * vMouth, 0.0);`);
+ };
+ mat.customProgramCacheKey = () => 'rm' + T.id + kind; mat.needsUpdate = true;
+}
+
+const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+const loadGLB = f => new Promise((res, rej) => loader.load('models/' + f, res, undefined, rej));
+const loadTex = f => new Promise((res, rej) => new THREE.TextureLoader().load('models/' + f, res, undefined, rej));
+let POSES = null;
+const posesReady = fetch('models/poses.json?v=1').then(r => r.json()).then(j => (POSES = j));
+
+async function buildTake(T) {
+ if (T.ready) return T;
+ const [g, tx] = await Promise.all([loadGLB(T.file), T.tex ? loadTex(T.tex) : null, posesReady]);
+ if (tx) {tx.colorSpace = THREE.SRGBColorSpace; tx.generateMipmaps = false; tx.minFilter = tx.magFilter = THREE.LinearFilter; tx.wrapS = THREE.RepeatWrapping; tx.needsUpdate = true; T.texture = tx;}
+ T.pivotV = new THREE.Vector3(...T.pivot); T.eyeC = {}; T.lib = POSES[T.poses].poses; T.nMorph = POSES[T.poses].morphs;
+ const ex = g.parser.json.extras || {};
+ if (ex.eyeR_c) {T.eyeC.eyeR = new THREE.Vector3(...ex.eyeR_c); T.eyeC.eyeL = new THREE.Vector3(...ex.eyeL_c);}
+ T.spin = new THREE.Group(); T.spin.position.copy(T.pivotV); T.morphed = []; T.eyes = []; T.teethL = null; T.parts = []; T.hasPaint = false;
+ g.scene.updateMatrixWorld(true);
+ const meshes = []; g.scene.traverse(o => {if (o.isMesh) meshes.push(o);});
+ // where the mouth is: the teeth
+ const box = new THREE.Box3(); let anyTeeth = false;
+ meshes.forEach(o => {if (/teeth/i.test(o.name)) {o.geometry.computeBoundingBox(); box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); anyTeeth = true;}});
+ T.mouthC = anyTeeth ? box.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, -0.055, 0.0);
+ const cav = T.mouthC.clone().add(new THREE.Vector3(0, 0, -0.014));
+ const v = new THREE.Vector3(), nv = new THREE.Vector3(), d = new THREE.Vector3(), nm3 = new THREE.Matrix3();
+ for (const o of meshes) {
+  if (o.name.startsWith('eye')) o.name = o.name.slice(0, 4);
+  const lname = o.name.toLowerCase(), isTeeth = lname.includes('teeth');
+  const kind = lname.startsWith('eye') ? 'eye' : (o.name === 'teethL' ? 'jaw' : 'head');
+  o.userData.rest = o.matrixWorld.clone(); o.userData.inv = o.matrixWorld.clone().invert(); nm3.getNormalMatrix(o.matrixWorld);
+  const m = o.material.clone(); o.material = m; m.metalness = 0;
+  const isMouthMat = (m.name || '').startsWith('Mouth');
+  const pos = o.geometry.attributes.position, nor = o.geometry.attributes.normal, n = pos.count, w = new Float32Array(n), mw = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+   v.fromBufferAttribute(pos, i).applyMatrix4(o.userData.rest);
+   w[i] = isTeeth && T.id === 1 ? 1 : T.neck(v.y);
+   if (isTeeth) mw[i] = 0.10;
+   else if (isMouthMat) mw[i] = 1;
+   else if (kind === 'head' && nor) {
+    d.copy(cav).sub(v); const dist = d.length();
+    if (dist < 0.042 && Math.abs(d.y) < 0.03) {nv.fromBufferAttribute(nor, i).applyMatrix3(nm3).normalize(); const f = nv.dot(d.normalize()); mw[i] = smooth((f - 0.05) / 0.5) * smooth((0.042 - dist) / 0.012);}
+   }
+  }
+  o.geometry.setAttribute('headW', new THREE.BufferAttribute(w, 1)); o.geometry.setAttribute('mouthW', new THREE.BufferAttribute(mw, 1));
+  if (m.name === 'Clay') {m.color.setRGB(0.50, 0.41, 0.34); m.roughness = 0.62;}
+  else if (isMouthMat) {m.color.setRGB(0.03, 0.012, 0.012); m.roughness = 0.9; m.envMapIntensity = 0.2;}
+  else m.roughness = Math.max(m.roughness, T.tex ? 0.8 : 0.6);
+  const ca = o.geometry.attributes._clay, col = o.geometry.attributes.color;
+  if (col && ca) {
+   const k = col.itemSize, f = new Float32Array(n * k);
+   for (let i = 0; i < n; i++) {f[i * k] = ca.getX(i) * T.clay; f[i * k + 1] = ca.getY(i) * T.clay; f[i * k + 2] = ca.getZ(i) * T.clay; if (k === 4) f[i * k + 3] = 0;}
+   o.userData.paint = col; o.userData.clay = new THREE.BufferAttribute(f, k); T.hasPaint = true;
+  }
+  patch(m, o, kind, T); o.frustumCulled = false; T.parts.push(o);
+  if (o.morphTargetInfluences) T.morphed.push(o);
+  if (kind === 'eye') T.eyes.push(o);
+  if (kind === 'jaw') T.teethL = o;
+ }
+ // a throat: without one you can see straight through the open mouth and out the back of the head
+ const cg = new THREE.SphereGeometry(1, 28, 18), cp = cg.attributes.position, cc = new Float32Array(cp.count * 3);
+ for (let i = 0; i < cp.count; i++) {const depth = smooth((0.75 - cp.getZ(i)) / 1.6); cc[i * 3] = cc[i * 3 + 1] = cc[i * 3 + 2] = 0.04 + 0.96 * depth * depth;}
+ cg.setAttribute('color', new THREE.BufferAttribute(cc, 3));
+ T.cav = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({vertexColors: true, side: THREE.BackSide})); T.cavC = T.mouthC.clone().add(new THREE.Vector3(0, -0.004, -0.05));
+ T.cav.frustumCulled = false; g.scene.add(T.cav);
+ g.scene.position.copy(T.pivotV).multiplyScalar(-1); T.spin.add(g.scene); T.spin.visible = false; scene.add(T.spin);
+ T.ready = true; return T;
+}
+
+/* ------------------------------------------------------------------ pose engine */
+const POSE_NAMES = ['open', 'wide', 'round', 'press', 'smile', 'laugh', 'brows', 'blink', 'frown'];
+const Wt = Object.fromEntries(POSE_NAMES.map(n => [n, 0]));   // smoothed weights
+let cur = null;                                                  // current take
+const infBuf = new Float32Array(32), jawBuf = [0, 0, 0];
+function addPose(T, name, w, depth = 0) {
+ if (!w) return;
+ const p = T.lib[name];
+ if (p) {for (let k = 0; k < p.inf.length; k++) infBuf[k] += p.inf[k] * w; jawBuf[0] += p.jaw[0] * w; jawBuf[1] += p.jaw[1] * w; jawBuf[2] += p.jaw[2] * w; return;}
+ const fb = FALLBACK[name]; if (fb && depth < 2) for (const k in fb) addPose(T, k, fb[k] * w, depth + 1);
+}
+const v4 = new THREE.Vector4();
+function applyPoses(T) {
+ infBuf.fill(0); jawBuf[0] = jawBuf[1] = jawBuf[2] = 0;
+ for (const n of POSE_NAMES) addPose(T, n, Wt[n]);
+ for (const o of T.morphed) {const inf = o.morphTargetInfluences; for (let k = 0; k < inf.length; k++) inf[k] = infBuf[k];}
+ if (T.teethL) {v4.set(jawBuf[0], jawBuf[1], jawBuf[2], 0).applyMatrix4(T.teethL.userData.inv); T.teethL.userData.u.uJaw.value.set(v4.x, v4.y, v4.z);}
+}
+
+/* ------------------------------------------------------------------ text to mouth shapes */
+// one mouth shape per letter: crude, but it is driven by the real timing of each character
+const VIS = {
+ _: {}, A: {open: 0.80}, E: {open: 0.42, wide: 0.45}, I: {wide: 0.85, open: 0.14}, O: {open: 0.52, round: 0.7}, U: {round: 1.0, open: 0.10},
+ M: {press: 1.0}, F: {press: 0.45, wide: 0.2, open: 0.05}, L: {open: 0.30, wide: 0.2}, S: {wide: 0.5, open: 0.07}, R: {round: 0.55, open: 0.18},
+ K: {open: 0.30}, C: {round: 0.65, open: 0.18}, T: {open: 0.16, wide: 0.16},
+};
+const DI = {th: 'TT', sh: 'CC', ch: 'CC', ph: 'FF', oo: 'UU', ou: 'OU', ow: 'OU', ee: 'II', ea: 'II', ai: 'EE', ay: 'EE', oa: 'OO', wh: 'UU', qu: 'KU', ng: 'KK', ck: 'KK', ie: 'II', oi: 'OI', oy: 'OI', au: 'AO', aw: 'AO'};
+const ONE = {a: 'A', e: 'E', i: 'I', o: 'O', u: 'U', y: 'I', w: 'U', m: 'M', b: 'M', p: 'M', f: 'F', v: 'F', l: 'L', n: 'T', d: 'T', t: 'T', s: 'S', z: 'S', x: 'S', r: 'R', k: 'K', g: 'K', h: 'K', c: 'K', q: 'K', j: 'C'};
+const isLetter = c => /\p{L}|\p{N}/u.test(c);
+function visemes(text) {
+ const s = text.toLowerCase(), out = new Array(s.length).fill('_');
+ for (let i = 0; i < s.length; i++) {
+  const two = s.slice(i, i + 2);
+  if (DI[two]) {out[i] = DI[two][0]; out[i + 1] = DI[two][1]; i++; continue;}
+  const c = s[i];
+  if (ONE[c]) out[i] = ONE[c]; else if (isLetter(c)) out[i] = 'A';
+  if (c === 'e' && i > 1 && ONE[s[i - 1]] && !'aeiou'.includes(s[i - 1]) && !isLetter(s[i + 1] || ' ') && isLetter(s[i - 2])) out[i] = out[i - 1]; // silent final e
+ }
+ return out;
+}
+function estimate(text, rate = 1) {          // character timings when the voice gives none
+ const t0 = [], t1 = []; let t = 0.08;
+ for (const c of text) {
+  let d = 0.058; const l = c.toLowerCase();
+  if ('aeiouy'.includes(l)) d = 0.082; else if (c === ' ') d = 0.045; else if (',;:'.includes(c)) d = 0.24; else if ('.!?…'.includes(c)) d = 0.42; else if (c === '\n') d = 0.4; else if (/\d/.test(c)) d = 0.32;
+  d /= rate; t0.push(t); t += d; t1.push(t);
+ }
+ return {t0, t1};
+}
+function buildTimeline(text, align, rate = 1) {
+ let chars = [...text], t0, t1;
+ if (align && align.characters && align.characters.length) {chars = align.characters.map(c => c[0] || ' '); t0 = align.character_start_times_seconds; t1 = align.character_end_times_seconds;}
+ else ({t0, t1} = estimate(chars.join(''), rate));
+ const str = chars.join(''), vis = visemes(str), n = chars.length;
+ const emph = new Uint8Array(n), ask = new Uint8Array(n), wordStart = new Uint8Array(n);
+ // sentences ending in ! are shouted; ALL CAPS words are shouted; the end of a question lifts the brows
+ let s0 = 0;
+ for (let i = 0; i <= n; i++) {
+  if (i === n || '.!?\n'.includes(str[i])) {
+   if (str[i] === '!') emph.fill(1, s0, i);
+   if (str[i] === '?') {let j = i - 1; while (j > s0 && str[j] !== ' ') j--; ask.fill(1, Math.max(s0, j), i);}
+   s0 = i + 1;
+  }
+ }
+ for (const m of str.matchAll(/[\p{L}\p{N}'’]+/gu)) {wordStart[m.index] = 1; if (m[0].length > 1 && m[0] === m[0].toUpperCase() && /\p{L}/u.test(m[0])) emph.fill(1, m.index, m.index + m[0].length);}
+ return {str, vis, t0, t1, emph, ask, wordStart, n, dur: n ? t1[n - 1] + 0.25 : 0, i: 0};
+}
+function charAt(tl, t) {                      // index of the character being spoken at time t
+ let i = tl.i; if (i >= tl.n) i = tl.n - 1; if (i < 0) return -1;
+ while (i > 0 && t < tl.t0[i]) i--;
+ while (i < tl.n - 1 && t >= tl.t1[i]) i++;
+ tl.i = i; return i;
+}
+
+/* ------------------------------------------------------------------ audio */
+let ctx = null, analyser = null, dryG = null, wetG = null, shifter = null, tdBuf = null;
+function audio() {
+ if (!ctx) {
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = ctx.createAnalyser(); analyser.fftSize = 1024; tdBuf = new Float32Array(analyser.fftSize);
+  dryG = ctx.createGain(); wetG = ctx.createGain(); wetG.gain.value = 0;
+  analyser.connect(dryG).connect(ctx.destination);
+  shifter = pitchDown(ctx, 0.62);            // about eight semitones down
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
+  analyser.connect(shifter.input); shifter.output.connect(lp).connect(wetG).connect(ctx.destination);
+ }
+ if (ctx.state === 'suspended') ctx.resume();
+ return ctx;
+}
+// delay-line pitch shifter: two crossfading delays whose length keeps growing, so the sound arrives stretched
+function pitchDown(ac, ratio) {
+ const sr = ac.sampleRate, active = 0.1, fade = 0.05, L1 = Math.round(active * sr), L2 = Math.round((active - 2 * fade) * sr), len = L1 + L2, F = Math.round(fade * sr);
+ const ramp = ac.createBuffer(1, len, sr), win = ac.createBuffer(1, len, sr), r = ramp.getChannelData(0), wn = win.getChannelData(0);
+ for (let i = 0; i < L1; i++) {r[i] = i / L1; wn[i] = i < F ? Math.sqrt(i / F) : i >= L1 - F ? Math.sqrt(1 - (i - (L1 - F)) / F) : 1;}
+ const input = ac.createGain(), output = ac.createGain(), t = ac.currentTime + 0.05;
+ [0, 1].forEach(k => {
+  const delay = ac.createDelay(1), mod = ac.createBufferSource(), depth = ac.createGain(), fadeSrc = ac.createBufferSource(), mix = ac.createGain();
+  mod.buffer = ramp; mod.loop = true; depth.gain.value = (1 - ratio) * active; mod.connect(depth).connect(delay.delayTime);
+  fadeSrc.buffer = win; fadeSrc.loop = true; mix.gain.value = 0; fadeSrc.connect(mix.gain);
+  input.connect(delay).connect(mix).connect(output);
+  const at = t + k * (active - fade); mod.start(at); fadeSrc.start(at);
+ });
+ return {input, output};
+}
+let level = 0, peak = 0.08;
+function loudness() {                          // 0..1, how loud the voice is right now
+ if (!analyser) return 0;
+ analyser.getFloatTimeDomainData(tdBuf); let s = 0; for (let i = 0; i < tdBuf.length; i++) s += tdBuf[i] * tdBuf[i];
+ const rms = Math.sqrt(s / tdBuf.length); peak = Math.max(peak * 0.9995, rms, 0.03);
+ const x = clamp(rms / peak * 1.25); level += (x - level) * (x > level ? 0.6 : 0.25); return level;
+}
+
+/* ------------------------------------------------------------------ voices */
+const S = {elVoices: [], devVoices: [], elVia: null, speaking: null};
+const ownKey = () => ($('key').value || '').trim();
+async function fetchEleven() {
+ S.elVoices = []; S.elVia = null;
+ const k = ownKey();
+ try {
+  if (k) {
+   const r = await fetch('https://api.elevenlabs.io/v2/voices?page_size=100&voice_type=default', {headers: {'xi-api-key': k}});
+   if (!r.ok) throw new Error('key rejected');
+   const j = await r.json(); S.elVoices = (j.voices || []).map(v => ({id: v.voice_id, name: v.name, tags: Object.values(v.labels || {}).filter(x => typeof x === 'string').slice(0, 3)})); S.elVia = 'key';
+  } else if (!QS.has('mute')) {
+   const ac = new AbortController(), to = setTimeout(() => ac.abort(), 5000);
+   const r = await fetch(RELAY + '/voices', {signal: ac.signal}); clearTimeout(to);
+   if (!r.ok) throw new Error('relay ' + r.status);
+   const j = await r.json(); S.elVoices = j.voices || []; if (S.elVoices.length) S.elVia = 'relay';
+  }
+ } catch (e) {S.elVia = null; if (k) S.keyError = true;}
+ fillVoices();
+}
+function fillVoices() {
+ const sel = $('voice'), keep = store.get('voice') || sel.value; sel.textContent = '';
+ const grp = (label, items) => {if (!items.length) return; const g = document.createElement('optgroup'); g.label = label; items.forEach(([v, t]) => {const o = document.createElement('option'); o.value = v; o.textContent = t; g.appendChild(o);}); sel.appendChild(g);};
+ grp('ElevenLabs', S.elVoices.map(v => ['el:' + v.id, v.name.split(' - ')[0] + (v.tags && v.tags.length ? ' · ' + v.tags.join(', ') : '')]));
+ const lang = (navigator.language || 'en').slice(0, 2);
+ const dv = [...S.devVoices].sort((a, b) => (b.lang.startsWith(lang) - a.lang.startsWith(lang)) || (b.default - a.default) || a.name.localeCompare(b.name));
+ grp("This device's voices", dv.map(v => ['dev:' + v.voiceURI, v.name + ' · ' + v.lang]));
+ if (!sel.options.length) {const o = document.createElement('option'); o.value = 'none'; o.textContent = 'No voice here: he mouths it in silence'; sel.appendChild(o);}
+ if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+ const note = $('vnote'); note.className = 'note';
+ if (S.elVia === 'relay') note.textContent = 'ElevenLabs voices. Each letter is timed, so the mouth follows the audio.';
+ else if (S.elVia === 'key') note.textContent = 'ElevenLabs voices, on your own key.';
+ else {note.className = 'note warn'; note.textContent = S.keyError ? 'ElevenLabs did not accept that key. Using this device\'s voice.' : 'ElevenLabs voices are not switched on yet, so this is your device\'s own voice. The mouth is timed by estimate.';}
+}
+function loadDeviceVoices() {if (!('speechSynthesis' in window)) return; S.devVoices = speechSynthesis.getVoices() || []; fillVoices();}
+
+/* ------------------------------------------------------------------ speaking */
+const cap = $('cap'), goBtn = $('go'), statusEl = $('status');
+const esc = s => s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
+function setStatus(t, warn) {statusEl.textContent = t || ''; statusEl.className = 'note' + (warn ? ' warn' : '');}
+function busy(b, label) {goBtn.classList.toggle('busy', b); goBtn.textContent = label || (b ? 'Stop' : 'Speak');}
+function stopSpeaking() {
+ const sp = S.speaking; if (!sp) return; S.speaking = null;
+ try {sp.src && sp.src.stop();} catch {}
+ if (sp.utter) {sp.utter.onend = sp.utter.onerror = null; try {speechSynthesis.cancel();} catch {}}
+ after.t = 0; busy(false); showCaption(sp.tl, sp.tl.n, true);
+}
+let capShown = -2;
+function showCaption(tl, i, done) {
+ const j = done ? tl.n : i < 0 ? 0 : (() => {let k = i + 1; while (k < tl.n && tl.str[k] !== ' ') k++; return k;})();
+ if (j === capShown && !done) return; capShown = done ? -2 : j;
+ cap.innerHTML = done ? esc(tl.str) : `<span class="said">${esc(tl.str.slice(0, j))}</span>${esc(tl.str.slice(j))}`;
+}
+const SLOW = +(QS.get('slow') || 1);   // test aid: run the mouth in slow motion
+function begin(tl, clock0, extra) {const clock = SLOW === 1 ? clock0 : () => clock0() * SLOW; S.speaking = {tl, clock, lastWord: -1, ...extra}; capShown = -2; showCaption(tl, -1); busy(true);}
+
+async function elevenSpeak(text, voiceId) {
+ let r;
+ const body = {text, voice: voiceId};
+ if (S.elVia === 'key') {
+  r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_64`, {method: 'POST', headers: {'content-type': 'application/json', 'xi-api-key': ownKey()}, body: JSON.stringify({text, model_id: 'eleven_flash_v2_5'})});
+  if (!r.ok) throw new Error('ElevenLabs said no (' + r.status + ').');
+  const j = await r.json(); return {b64: j.audio_base64, align: j.alignment};
+ }
+ r = await fetch(RELAY + '/speak', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)});
+ const j = await r.json().catch(() => ({}));
+ if (!r.ok) throw new Error(j.error || 'The voice relay said no (' + r.status + ').');
+ return {b64: j.audio, align: j.alignment};
+}
+function b64buf(b64) {const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer;}
+
+async function speak() {
+ if (S.speaking || goBtn.classList.contains('busy')) {S.cancel = true; stopSpeaking(); return;}
+ const text = $('text').value.replace(/\s+/g, ' ').trim().slice(0, MAXLEN);
+ if (!text) {setStatus('Type something first.'); $('text').focus(); return;}
+ setStatus(''); S.cancel = false;
+ const choice = $('voice').value; store.set('voice', choice);
+ if (choice.startsWith('el:')) {
+  const ac = audio(); busy(true, 'Summoning…');
+  try {
+   const {b64, align} = await elevenSpeak(text, choice.slice(3));
+   const buf = await ac.decodeAudioData(b64buf(b64));
+   if (S.cancel) {busy(false); return;}
+   const src = ac.createBufferSource(); src.buffer = buf; src.connect(analyser);
+   const tl = buildTimeline(text, align); tl.dur = Math.max(tl.dur, buf.duration);
+   const at = ac.currentTime + 0.06; src.start(at); src.onended = () => {if (S.speaking && S.speaking.src === src) finish();};
+   begin(tl, () => ac.currentTime - at, {src, heard: true});
+  } catch (e) {busy(false); setStatus(e.message || 'That did not work.', true);}
+  return;
+ }
+ const rate = 0.95, tl = buildTimeline(text, null, rate * 1.05);
+ if (choice.startsWith('dev:') && 'speechSynthesis' in window) {
+  const u = new SpeechSynthesisUtterance(text), v = S.devVoices.find(x => 'dev:' + x.voiceURI === choice);
+  if (v) {u.voice = v; u.lang = v.lang;} u.rate = rate; u.pitch = clamp(1 - 0.55 * poss(), 0.2, 2);
+  let t0 = performance.now(), started = false; const sp = {utter: u};
+  u.onstart = () => {started = true; t0 = performance.now();};
+  u.onboundary = e => {if (e.charIndex != null && e.charIndex < tl.n) t0 = performance.now() - tl.t0[e.charIndex] * 1000;};   // re-sync on every word
+  u.onend = () => {if (S.speaking && S.speaking.utter === u) finish();};
+  u.onerror = () => {if (S.speaking && S.speaking.utter === u && !started) {S.speaking.utter = null; S.speaking.silent = true; t0 = performance.now(); setStatus('This device would not speak, so he is mouthing it.', true);}};
+  try {speechSynthesis.cancel(); speechSynthesis.speak(u);} catch {}
+  begin(tl, () => (performance.now() - t0) / 1000, sp);
+  setTimeout(() => {if (S.speaking && S.speaking.utter === u && !started && !speechSynthesis.speaking) {S.speaking.utter = null; S.speaking.silent = true; t0 = performance.now(); setStatus('This device would not speak, so he is mouthing it.', true);}}, 1800);
+  return;
+ }
+ const t0 = performance.now(); begin(tl, () => (performance.now() - t0) / 1000, {silent: true});
+}
+const after = {t: 0};
+function finish() {const sp = S.speaking; if (!sp) return; S.speaking = null; busy(false); showCaption(sp.tl, sp.tl.n, true); after.t = 1.6;}
+
+/* ------------------------------------------------------------------ dials */
+const dial = (id, fmt) => {const el = $(id), out = $(id + 'O'); const up = () => {out.textContent = fmt(+el.value);}; el.addEventListener('input', up); up(); return () => +el.value;};
+const possV = dial('poss', v => v), gapeV = dial('gape', v => v + '%'), glowV = dial('glow', v => v + '%'), twitchV = dial('twitch', v => v + '%'), subV = dial('sub', v => v + '%');
+const poss = () => possV() / 100;
+$('sub').addEventListener('input', () => {if (wetG) wetG.gain.setTargetAtTime(subV() / 100 * 1.4, ctx.currentTime, 0.05);});
+let finishMode = 'paint';
+function setFinish(f) {
+ finishMode = f; document.querySelectorAll('#finish button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === f));
+ if (!cur) return; const paint = f === 'paint' && cur.hasPaint;
+ cur.parts.forEach(o => {if (o.userData.paint) o.geometry.setAttribute('color', paint ? o.userData.paint : o.userData.clay);});
+ scene.environmentIntensity = paint ? 0.95 : 0.5; key.intensity = paint ? 1.2 : 2.5; rim.intensity = paint ? 0.7 : 1.3;
+}
+document.querySelectorAll('#finish button').forEach(b => b.onclick = () => setFinish(b.dataset.f));
+const emote = {yawn: 0, grin: 0, nextYawn: 14 + Math.random() * 14};
+$('yawn').onclick = () => {emote.yawn = 2.6;}; $('grin').onclick = () => {emote.grin = 2.4;};
+
+/* ------------------------------------------------------------------ take picker */
+const takesEl = $('takes');
+TAKES.forEach(T => {const b = document.createElement('button'); b.innerHTML = `Take ${T.id}<small>${T.sub}</small>`; b.setAttribute('aria-pressed', 'false'); b.onclick = () => chooseTake(T.id); T.btn = b; takesEl.appendChild(b);});
+let loadingTake = 0;
+async function chooseTake(id) {
+ const T = TAKES.find(t => t.id === id) || TAKES[3]; loadingTake = T.id;
+ TAKES.forEach(t => t.btn.setAttribute('aria-pressed', t === T));
+ const ld = $('load'); if (!T.ready) {ld.textContent = `waking take ${T.id}…`; ld.style.opacity = 1;}
+ try {await buildTake(T);} catch (e) {ld.textContent = 'could not load take ' + T.id; ld.style.opacity = 1; return;}
+ if (loadingTake !== T.id) return;
+ if (cur) cur.spin.visible = false; cur = T; T.spin.visible = true; ld.style.opacity = 0; store.set('take', String(T.id));
+ camera.position.set(T.cam[0], T.cam[1] + 0.012, T.cam[2] + T.cam[3]); camera.lookAt(T.cam[0], T.cam[1], T.cam[2]);
+ $('inscr').textContent = `RIGHTMARE ✦ IT SAYS WHAT YOU TYPE ✦ S · LING · ${T.src} ✦ TAKE ${T.roman} ✦`;
+ document.querySelector('#finish [data-f=paint]').disabled = !T.hasPaint; setFinish(finishMode);
+}
+
+/* ------------------------------------------------------------------ pointer: turn him, and he watches you */
+const look = {x: 0, y: 0, yaw: 0, yawT: 0, drag: null, idle: 9};
+addEventListener('pointermove', e => {const r = canvas.getBoundingClientRect(); look.x = clamp(((e.clientX - r.left) / r.width - 0.5) * 2, -2.5, 2.5); look.y = clamp(((e.clientY - r.top) / r.height - 0.5) * 2, -2.5, 2.5);
+ if (look.drag != null) {look.yawT = clamp(look.yawT + (e.clientX - look.drag) * 0.45, -85, 85); look.drag = e.clientX; look.idle = 0;}}, {passive: true});
+canvas.addEventListener('pointerdown', e => {look.drag = e.clientX; look.idle = 0;});
+addEventListener('pointerup', () => {look.drag = null;}); addEventListener('pointercancel', () => {look.drag = null;});
+
+/* ------------------------------------------------------------------ the loop */
+function resize() {const w = canvas.clientWidth, h = canvas.clientHeight; if (!w) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();}
+addEventListener('resize', resize); new ResizeObserver(resize).observe(canvas); resize();
+let visible = true; new IntersectionObserver(e => {visible = e[0].isIntersecting;}, {rootMargin: '150px'}).observe(canvas);
+const head = {nod: 0, turn: 0, tilt: 0, nodT: 0, turnT: 0, tiltT: 0, snap: 0}, gaze = {yaw: 0, pitch: 0, roll: 0};
+const qH = new THREE.Quaternion(), eH = new THREE.Euler(), qx = new THREE.Quaternion(), qy = new THREE.Quaternion(), XA = new THREE.Vector3(1, 0, 0), YA = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3();
+const blink = {t: -1, next: 2.5}, STILL = QS.has('still'), HOLD = QS.get('pose');
+const clock = new THREE.Clock(); let tAll = 0;
+const tgt = {};
+renderer.setAnimationLoop(() => {
+ const dt = Math.min(0.05, clock.getDelta()); tAll += dt;
+ if (!visible || !cur) return;
+ const T = cur, p = poss(), G = gapeV() / 100 * (1 + 0.85 * p), tw = twitchV() / 100;
+ for (const n of POSE_NAMES) tgt[n] = 0;
+ let talking = 0, shout = 0;
+ const sp = S.speaking;
+ if (sp) {
+  const t = sp.clock(), tl = sp.tl;
+  if (t > tl.dur + 0.6 && !sp.heard) finish();
+  else if (t >= 0) {
+   const i = charAt(tl, t + 0.05), amp = sp.heard ? loudness() : 0.75 + 0.25 * Math.sin(t * 23);
+   const inside = t + 0.05 >= tl.t0[i] && t + 0.05 < tl.t1[i] + 0.06;
+   const v = inside ? VIS[tl.vis[i]] : VIS._; shout = tl.emph[i] ? 1 : 0;
+   const drive = sp.heard ? clamp(0.25 + amp * 1.1, 0, 1.25) : amp;
+   for (const k in v) tgt[k] += v[k] * (k === 'press' ? 1 : drive);
+   tgt.open *= G * (1 + 0.35 * shout); tgt.wide *= 1 + 0.6 * p; tgt.round *= 1 + 0.3 * p;
+   if (sp.heard && amp > 0.12 && inside) tgt.open = Math.max(tgt.open, amp * 0.16 * G);    // any sound at all parts the lips
+   tgt.brows += (tl.ask[i] ? 0.9 : 0) + shout * 0.7 * (0.4 + p);
+   talking = 1;
+   if (inside && tl.wordStart[i] && sp.lastWord !== i) {            // each word nudges the head
+    sp.lastWord = i; const a = tw * (0.5 + p) * (1 + shout);
+    head.nodT = (2.2 + Math.random() * 3) * a; head.turnT = (Math.random() - 0.5) * 9 * a; head.tiltT = (Math.random() - 0.5) * 7 * a;
+    if (Math.random() < 0.07 * p * tw + 0.1 * shout * p) {head.snap = 0.16; head.tiltT = (Math.random() < 0.5 ? -1 : 1) * (10 + 12 * p) * tw;}
+   }
+   showCaption(tl, inside ? i : i - 1);
+  }
+ } else {
+  head.nodT *= 0.9; head.turnT *= 0.95; head.tiltT *= 0.95;
+  if (after.t > 0) {after.t -= dt; tgt.wide += smooth(after.t / 0.5) * smooth((1.6 - after.t) / 0.35) * (0.55 + 0.6 * p);}   // he is pleased with himself
+  if (!STILL) {emote.nextYawn -= dt; if (emote.nextYawn < 0) {emote.nextYawn = 22 + Math.random() * 30; if (Math.random() < 0.6) emote.yawn = 2.6; else emote.grin = 2.4;}}
+ }
+ if (emote.yawn > 0) {emote.yawn -= dt; const u = 1 - emote.yawn / 2.6, e = Math.sin(Math.PI * clamp(u)) ** 1.5; tgt.open += e * G * 0.95; tgt.brows += e * 0.3; head.nodT = -6 * e;}
+ if (emote.grin > 0) {emote.grin -= dt; const u = 1 - emote.grin / 2.4, e = smooth(u / 0.3) * smooth((1 - u) / 0.3); tgt.wide += e * (0.9 + 0.7 * p);}
+ tgt.open = clamp(tgt.open, -0.2, T.maxOpen); tgt.wide = clamp(tgt.wide, -0.6, 1.7);
+ if (!STILL) {blink.next -= dt; if (blink.next < 0) {blink.t = 0; blink.next = 1.8 + Math.random() * 4.5;}}
+ if (blink.t >= 0) {blink.t += dt; const u = blink.t / 0.2; tgt.blink = u < 0.5 ? u * 2 : Math.max(0, 2 - u * 2); if (u > 1) blink.t = -1;}
+ if (HOLD) {for (const n of POSE_NAMES) tgt[n] = 0; HOLD.split(',').forEach(s => {const [n, w] = s.split(':'); tgt[n] = +(w || QS.get('w') || 1);});}
+ const fast = 1 - Math.exp(-dt * 24), slow = 1 - Math.exp(-dt * 9);
+ for (const n of POSE_NAMES) Wt[n] += (tgt[n] - Wt[n]) * (n === 'open' || n === 'wide' || n === 'round' || n === 'press' || n === 'blink' ? fast : slow);
+ applyPoses(T);
+
+ // head: breathing sway, plus whatever the words did to it
+ const hr = 1 - Math.exp(-dt * (head.snap > 0 ? 34 : 7)); head.snap -= dt;
+ head.nod += (head.nodT - head.nod) * hr; head.turn += (head.turnT - head.turn) * hr; head.tilt += (head.tiltT - head.tilt) * hr;
+ const sway = STILL ? 0 : 1, jit = talking * p * tw;
+ eH.set(rad(head.nod + Math.sin(tAll * 0.7) * 0.9 * sway + Math.sin(tAll * 31) * 0.5 * jit - 1.5), rad(head.turn + Math.sin(tAll * 0.43) * 1.8 * sway + look.x * 3 * sway), rad(head.tilt + Math.sin(tAll * 0.31) * 1.0 * sway + Math.sin(tAll * 37) * 0.4 * jit), 'YXZ');
+ qH.setFromEuler(eH); U.q.value.set(qH.x, qH.y, qH.z, qH.w);
+ look.idle += dt; if (look.drag == null && look.idle > 3) look.yawT *= Math.exp(-dt * 1.2);
+ look.yaw += (look.yawT - look.yaw) * (1 - Math.exp(-dt * 8)); T.spin.rotation.y = rad(look.yaw);
+
+ // eyes: on you, until he gets loud
+ const roll = talking * shout * p; gaze.roll += (roll - gaze.roll) * (1 - Math.exp(-dt * 6));
+ const gy = clamp(look.x * 16 - look.yaw * 0.5, -30, 30) * (STILL ? 0 : 1), gp = clamp(-look.y * 11, -16, 18) * (STILL ? 0 : 1) + gaze.roll * 26;
+ gaze.yaw += (gy - gaze.yaw) * (1 - Math.exp(-dt * 12)); gaze.pitch += (gp - gaze.pitch) * (1 - Math.exp(-dt * 12));
+ T.eyes.forEach((o, k) => {qy.setFromAxisAngle(YA, rad(gaze.yaw + (k ? 1 : -1) * gaze.roll * 9)); qx.setFromAxisAngle(XA, rad(-gaze.pitch)); qx.multiply(qy); o.userData.u.uGazeQ.value.set(qx.x, qx.y, qx.z, qx.w);});
+
+ // the light in the throat
+ const openAmt = clamp(Wt.open / 1.0, 0, 1.6), fl = 0.82 + 0.18 * Math.sin(tAll * 19) * Math.sin(tAll * 7.3);
+ const glow = openAmt * (glowV() / 100) * (0.15 + 1.1 * p) * fl;
+ U.glow.value = glow * 2.2;
+ const stretch = 0.034 * clamp(Wt.open, 0, 2);
+ T.cav.scale.set(0.036, 0.042 + stretch * 0.5, 0.046); tmp.copy(T.cavC); tmp.y -= stretch * 0.5; T.cav.position.copy(tmp.sub(T.pivotV).applyQuaternion(qH).add(T.pivotV)); T.cav.quaternion.copy(qH);
+ T.cav.material.color.setRGB(0.05 + glow * 3.2, 0.006 + glow * 0.55, 0.004 + glow * 0.08);
+ tmp.copy(T.mouthC); tmp.y -= 0.004; tmp.z += 0.012; tmp.sub(T.pivotV).applyQuaternion(qH).applyAxisAngle(YA, rad(look.yaw)).add(T.pivotV);
+ throat.position.copy(tmp); throat.intensity = glow * 0.2;
+ under.intensity = (talking * 0.2 + openAmt * 0.25) * p * (glowV() / 100) * fl * 0.1;
+ dishMat.emissive.setRGB(0.5, 0.04, 0.015).multiplyScalar(glow * 0.012);
+ renderer.render(scene, camera);
+});
+
+/* ------------------------------------------------------------------ wiring */
+const LINES = ['Good evening. I am a normal bust.', 'Reviewer two has concerns.', 'I have ALWAYS been inside the wall!', 'Please rate your experience from one to teeth.', 'Is that your real face?', 'The yawn is coming from inside the house.', 'Mmm. Papa bought my mouth at a yard sale.', 'Your abstract was received. It is in my mouth now.'];
+const linesEl = $('lines'); let lineI = Math.floor(Math.random() * LINES.length);
+{const b = document.createElement('button'); b.textContent = 'Give him a line'; b.onclick = () => {lineI = (lineI + 1) % LINES.length; $('text').value = LINES[lineI]; count();}; linesEl.appendChild(b);}
+function count() {$('count').textContent = `${$('text').value.length} / ${MAXLEN}`;}
+$('text').addEventListener('input', count);
+$('text').addEventListener('keydown', e => {if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) speak();});
+goBtn.onclick = speak;
+$('key').value = store.get('key') || '';
+$('key').addEventListener('change', () => {store.set('key', ownKey() || null); S.keyError = false; fetchEleven();});
+$('voice').addEventListener('change', () => store.set('voice', $('voice').value));
+if ('speechSynthesis' in window) {loadDeviceVoices(); speechSynthesis.addEventListener('voiceschanged', loadDeviceVoices);}
+fetchEleven();
+$('text').value = QS.get('say') || ''; count();
+chooseTake(+(QS.get('take') || store.get('take') || 4));
+window.RM = {TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};

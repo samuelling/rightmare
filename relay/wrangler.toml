@@ -1,0 +1,15 @@
+name = "rightmare-relay"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "KV"
+id = "deb8ea04a4694e578c969a8d68acdaf1"
+
+[vars]
+MAX_CHARS = "240"        # longest line he will say
+PER_IP_10MIN = "8"       # lines per visitor per ten minutes
+DAILY_CHARS = "12000"    # characters per day, everyone together (Flash costs half a credit per character)
+MODEL = "eleven_flash_v2_5"
+# VOICES = "Brian,Charlotte"   # optional: only offer these stock voices (names or ids)
