@@ -342,7 +342,8 @@ function fillVoices() {
  const lang = (navigator.language || 'en').slice(0, 2);
  const dv = [...S.devVoices].sort((a, b) => (b.lang.startsWith(lang) - a.lang.startsWith(lang)) || (b.default - a.default) || a.name.localeCompare(b.name));
  const odd = dv.filter(v => ODD.test(v.name) && (v.lang.startsWith(lang) || v.lang.startsWith('en')));
- grp(DEVICE + "'s odd voices", odd.map(v => ['dev:' + v.voiceURI, v.name.replace(/\s*\(.*$/, '')]));
+ const short = v => v.name.replace(/\s*\(.*$/, ''), seen = {}; odd.forEach(v => {seen[short(v)] = (seen[short(v)] || 0) + 1;});
+ grp(DEVICE + "'s odd voices", odd.map(v => ['dev:' + v.voiceURI, short(v) + (seen[short(v)] > 1 ? ' · ' + v.lang : '')]));
  grp('ElevenLabs', S.elVoices.map(v => ['el:' + v.id, v.name.split(' - ')[0] + (v.tags && v.tags.length ? ' · ' + v.tags.join(', ') : '')]));
  grp(DEVICE + "'s other voices", dv.filter(v => !odd.includes(v)).map(v => ['dev:' + v.voiceURI, v.name + ' · ' + v.lang]));
  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
