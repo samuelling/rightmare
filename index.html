@@ -126,7 +126,7 @@ footer a{color:var(--gold)}
   <label class="sl"><span>Throat light</span><input id="glow" type="range" min="0" max="200" value="100"><output id="glowO">100%</output></label>
   <label class="sl"><span>Head twitch</span><input id="twitch" type="range" min="0" max="200" value="100"><output id="twitchO">100%</output></label>
   <label class="sl"><span>Voice from below</span><input id="sub" type="range" min="0" max="100" value="0"><output id="subO">0%</output></label>
-  <p class="note">Adds a copy of the voice pitched down underneath. ElevenLabs voices only.</p>
+  <p class="note">Adds a copy of the voice pitched down underneath. Works with SAM and ElevenLabs, not with the device's own voices.</p>
   <div class="row" style="margin-top:12px"><span style="font:13px var(--sans)">Finish</span>
    <span class="seg" id="finish"><button data-f="paint" aria-pressed="true">Painted</button><button data-f="clay" aria-pressed="false">Clay</button></span>
    <button class="ghost" id="yawn">Make him yawn</button><button class="ghost" id="grin">Make him grin</button></div>
@@ -135,9 +135,9 @@ footer a{color:var(--gold)}
  </details>
 
  <footer>
-  The head is a sculpt of Sam Ling, built from video in <a href="https://linglab.org/scultera/sam.html">Scultera</a>; the four takes are its four attempts, worst to least bad. The mouth shapes are real frames from those videos (his yawn, his grin) pushed past where his face stopped. The voice is synthetic and is not Sam's. He did not say whatever you just typed.
+  The head is a sculpt of Sam Ling, built from video in <a href="https://linglab.org/scultera/sam.html">Scultera</a>; the four takes are its four attempts, worst to least bad. The mouth shapes are real frames from those videos (his yawn, his grin) pushed past where his face stopped. The default voice is SAM, a 1982 home-computer speech synthesizer (JavaScript port by Christian Schiffler); no voice here is Sam's own. He did not say whatever you just typed.
  </footer>
 </main>
-<script type="module" src="./app.js?v=5"></script>
+<script type="module" src="./app.js?v=6"></script>
 </body>
 </html>

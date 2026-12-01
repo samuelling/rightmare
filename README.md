@@ -8,9 +8,10 @@ Live at https://linglab.org/rightmare/
 
 - **The head** is one of the four Sam sculpts from [Scultera](https://linglab.org/scultera/sam.html) (`models/take1.glb` to `take4.glb`). You pick which.
 - **The mouth shapes** are real frames from the videos those sculpts were tracked from: the widest yawn, the broadest grin, a pucker, a blink, raised brows. `tools/poses.py` picks the frames and writes `models/poses.json`.
-- **Speech** comes from ElevenLabs, which returns the start and end time of every character along with the audio. Each letter is mapped to a blend of those poses (`a` is mostly yawn, `ee` is mostly grin, `m` presses the lips), the loudness of the audio scales it, and the Possession dial pushes the yawn past where his jaw stopped.
+- **The default voice is SAM** (Software Automatic Mouth, 1982), running in the page, so it sounds the same on every device. SAM builds speech from three formants, and Rightmare reads them frame by frame: the first formant sets how far the jaw opens (the yawn), the second sets the lips (high is the grin, low is the pucker), and a low first formant with sound still coming out is an `m`. The Possession dial pushes the yawn past where his jaw stopped.
+- **Device voices** (the phone's or computer's own, including Apple's novelty voices) are listed too. The browser does not share their audio, so letters are mapped to poses (`a` is mostly yawn, `ee` is mostly grin, `m` presses the lips) and re-timed at each word.
+- **ElevenLabs voices** appear once the relay below is deployed. ElevenLabs returns the start and end time of every character with the audio, and the loudness of the audio scales the mouth.
 - **The throat** is a dark shell inside the head that lights up as the jaw opens. Without it you would see through the mouth and out the back of his skull.
-- If the ElevenLabs relay is not available, the page uses the device's built-in voice and estimates the timing.
 
 ## The voice relay
 
@@ -27,4 +28,7 @@ The page expects the Worker at `https://rightmare-relay.samuelling.workers.dev`;
 
 `?take=2`, `?pose=open:1.5,wide:0.4` (hold a pose), `?still` (no idle motion), `?mute` (skip the relay), `?slow=0.2` (slow-motion mouth), `?debug=mouth` (show the throat mask).
 
-three.js is vendored under `vendor/` (MIT).
+## Third-party code
+
+- three.js is vendored under `vendor/` (MIT).
+- `vendor/sam.js` is [sam-js](https://github.com/discordier/sam) by Christian Schiffler, a JavaScript port of SAM, with three small changes applied by `tools/build_sam.py` so the page can read SAM's formant frames. Its author publishes it without an open-source licence, because it descends from a reverse-engineered copy of the original program. It is included here on that understanding.

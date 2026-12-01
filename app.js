@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import SamJs from './vendor/sam.js?v=1';
 
 const QS = new URLSearchParams(location.search);
 const RELAY = (QS.get('relay') || 'https://rightmare-relay.samuelling.workers.dev').replace(/\/$/, '');
@@ -214,13 +215,73 @@ function charAt(tl, t) {                      // index of the character being sp
  tl.i = i; return i;
 }
 
+/* ------------------------------------------------------------------ SAM, the 1982 talking computer */
+// pitch is the length of the glottal period, so bigger is lower. "mouth" scales the first formant, "throat" the second.
+const SAM_VOICES = [
+ {id: 'sam', name: 'SAM', tag: 'the 1982 original', pitch: 64, speed: 72, mouth: 128, throat: 128},
+ {id: 'deep', name: 'Deep SAM', tag: 'lower and slower', pitch: 104, speed: 84, mouth: 128, throat: 112},
+ {id: 'old', name: 'The Old One', tag: 'from under the floor', pitch: 150, speed: 104, mouth: 140, throat: 96},
+ {id: 'robot', name: 'Little Robot', tag: '1982 preset', pitch: 60, speed: 92, mouth: 190, throat: 190},
+ {id: 'elf', name: 'Elf', tag: '1982 preset', pitch: 64, speed: 72, mouth: 160, throat: 110},
+ {id: 'stuffy', name: 'Stuffy Guy', tag: '1982 preset', pitch: 72, speed: 82, mouth: 105, throat: 110},
+ {id: 'lady', name: 'Little Old Lady', tag: '1982 preset', pitch: 32, speed: 82, mouth: 145, throat: 145},
+ {id: 'et', name: 'Extra-Terrestrial', tag: '1982 preset', pitch: 64, speed: 100, mouth: 200, throat: 150},
+];
+const SAM_SR = 22050, samSolo = new Map();
+// Renders the line phrase by phrase. Returns the audio, a start and end time for every character
+// (words share out each phrase by how long SAM takes to say them alone), and SAM's formant frames.
+function samRender(text, v) {
+ const clean = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'").replace(/[^A-Za-z0-9 .,!?;:'-]/g, ' ').replace(/\s+/g, ' ').trim();
+ if (!/[A-Za-z0-9]/.test(clean)) return null;
+ const sam = new SamJs({pitch: v.pitch, speed: v.speed, mouth: v.mouth, throat: v.throat});
+ const say = t => {try {const b = sam.buf32(t); return b && b.length ? b : null;} catch {return null;}};
+ const solo = w => {const k = v.id + '|' + w.toLowerCase(); if (!samSolo.has(k)) {const b = say(w); samSolo.set(k, b ? b.length / SAM_SR : 0.07 * w.length);} return samSolo.get(k);};
+ const parts = [], F = {f1: [], f2: [], a: [], fl: [], at: []}, t0 = new Array(clean.length).fill(0), t1 = new Array(clean.length).fill(0);
+ let total = 0, spoke = false;
+ for (const m of clean.matchAll(/[^.!?,;:]+[.!?,;:]*\s*|[.!?,;:]+\s*/g)) {
+  const chunk = m[0], base = total / SAM_SR; let buf = /[A-Za-z0-9]/.test(chunk) ? say(chunk.trim()) : null;
+  if (buf) {
+   const L = SamJs.last; let last = 0; spoke = true;
+   for (let i = 0; i < L.n; i++) {if (L.marks[i] >= 0) last = L.marks[i]; F.f1.push(L.f1[i]); F.f2.push(L.f2[i]); F.a.push(L.a1[i] & 15); F.fl.push(L.flags[i]); F.at.push(total + last);}
+  } else buf = new Float32Array(Math.round(0.12 * SAM_SR));
+  parts.push(buf); total += buf.length;
+  const dur = buf.length / SAM_SR, words = [...chunk.matchAll(/[A-Za-z0-9'-]+/g)], ds = words.map(w => solo(w[0])), sum = ds.reduce((a, b) => a + b, 0) || 1, k = Math.min(dur, sum) / sum;
+  let cur = base, wi = 0;
+  for (let c = 0; c < chunk.length; c++) {
+   const g = m.index + c, w = words[wi];
+   if (w && c >= w.index && c < w.index + w[0].length) {const span = ds[wi] * k / w[0].length; t0[g] = cur; cur += span; t1[g] = cur; if (c === w.index + w[0].length - 1) wi++;}
+   else {t0[g] = cur; t1[g] = cur;}
+  }
+  t1[m.index + chunk.length - 1] = base + dur;      // the pause after the phrase belongs to its last character
+ }
+ if (!spoke) return null;
+ const audio = new Float32Array(total); let o = 0; for (const b of parts) {audio.set(b, o); o += b.length;}
+ return {clean, audio, align: {characters: [...clean], character_start_times_seconds: t0, character_end_times_seconds: t1}, frames: {...F, n: F.at.length, k: 0, total, mS: v.mouth / 128, tS: v.throat / 128}};
+}
+// SAM builds speech from formants, so the mouth can read them directly: the first formant is how far the jaw is open,
+// the second is where the lips are (high: spread, low: rounded).
+const fshape = {open: 0, wide: 0, round: 0, press: 0};
+function formantShape(fr, t) {
+ const s = t * SAM_SR; fshape.open = fshape.wide = fshape.round = fshape.press = 0;
+ if (s < 0 || s >= fr.total || !fr.n) return fshape;
+ let k = fr.k; while (k < fr.n - 1 && fr.at[k + 1] <= s) k++; while (k > 0 && fr.at[k] > s) k--; fr.k = k;
+ const a = fr.a[k] / 15, f1 = fr.f1[k] / fr.mS, f2 = fr.f2[k] / fr.tS;
+ if (fr.fl[k] & 248) {if (f2 < 40) {fshape.press = 0.45; fshape.wide = 0.2;} else if (f1 > 10) fshape.open = 0.28; else {fshape.wide = 0.5; fshape.open = 0.08;} return fshape;}   // hissing consonants
+ if (f1 <= 7 && f2 < 50 && (a >= 0.25 ? f2 >= 40 : f2 < 32)) {fshape.press = 1; return fshape;}                      // m, and the closure of b and p
+ if (a < 0.1) return fshape;
+ const open = clamp((f1 - 8) / 17) * Math.sqrt(a);
+ fshape.open = open * 1.05; fshape.wide = clamp((f2 - 60) / 26) * (1 - 0.5 * open) * (0.4 + 0.6 * a);
+ fshape.round = clamp((44 - f2) / 16) * clamp((22 - f1) / 6) * (1 - 0.3 * open);
+ return fshape;
+}
+
 /* ------------------------------------------------------------------ audio */
 let ctx = null, analyser = null, dryG = null, wetG = null, shifter = null, tdBuf = null;
 function audio() {
  if (!ctx) {
   ctx = new (window.AudioContext || window.webkitAudioContext)();
   analyser = ctx.createAnalyser(); analyser.fftSize = 1024; tdBuf = new Float32Array(analyser.fftSize);
-  dryG = ctx.createGain(); wetG = ctx.createGain(); wetG.gain.value = 0;
+  dryG = ctx.createGain(); wetG = ctx.createGain(); wetG.gain.value = 0; if (QS.has('quiet')) dryG.gain.value = 0;
   analyser.connect(dryG).connect(ctx.destination);
   shifter = pitchDown(ctx, 0.62);            // about eight semitones down
   const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
@@ -272,19 +333,27 @@ async function fetchEleven() {
  } catch (e) {S.elVia = null; if (k) S.keyError = true;}
  fillVoices();
 }
+const ODD = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Kathy|Ralph|Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/;
+const DEVICE = /iPhone/.test(navigator.userAgent) ? 'This iPhone' : /iPad/.test(navigator.userAgent) ? 'This iPad' : /Macintosh/.test(navigator.userAgent) ? 'This Mac' : 'This device';
 function fillVoices() {
- const sel = $('voice'), keep = store.get('voice') || sel.value; sel.textContent = '';
+ const sel = $('voice'), keep = store.get('voice2') || sel.value; sel.textContent = '';
  const grp = (label, items) => {if (!items.length) return; const g = document.createElement('optgroup'); g.label = label; items.forEach(([v, t]) => {const o = document.createElement('option'); o.value = v; o.textContent = t; g.appendChild(o);}); sel.appendChild(g);};
- grp('ElevenLabs', S.elVoices.map(v => ['el:' + v.id, v.name.split(' - ')[0] + (v.tags && v.tags.length ? ' · ' + v.tags.join(', ') : '')]));
+ grp('SAM · the 1982 talking computer', SAM_VOICES.map(v => ['sam:' + v.id, v.name + ' · ' + v.tag]));
  const lang = (navigator.language || 'en').slice(0, 2);
  const dv = [...S.devVoices].sort((a, b) => (b.lang.startsWith(lang) - a.lang.startsWith(lang)) || (b.default - a.default) || a.name.localeCompare(b.name));
- grp("This device's voices", dv.map(v => ['dev:' + v.voiceURI, v.name + ' · ' + v.lang]));
- if (!sel.options.length) {const o = document.createElement('option'); o.value = 'none'; o.textContent = 'No voice here: he mouths it in silence'; sel.appendChild(o);}
+ const odd = dv.filter(v => ODD.test(v.name) && (v.lang.startsWith(lang) || v.lang.startsWith('en')));
+ grp(DEVICE + "'s odd voices", odd.map(v => ['dev:' + v.voiceURI, v.name.replace(/\s*\(.*$/, '')]));
+ grp('ElevenLabs', S.elVoices.map(v => ['el:' + v.id, v.name.split(' - ')[0] + (v.tags && v.tags.length ? ' · ' + v.tags.join(', ') : '')]));
+ grp(DEVICE + "'s other voices", dv.filter(v => !odd.includes(v)).map(v => ['dev:' + v.voiceURI, v.name + ' · ' + v.lang]));
  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
- const note = $('vnote'); note.className = 'note';
- if (S.elVia === 'relay') note.textContent = 'ElevenLabs voices. Each letter is timed, so the mouth follows the audio.';
- else if (S.elVia === 'key') note.textContent = 'ElevenLabs voices, on your own key.';
- else {note.className = 'note warn'; note.textContent = S.keyError ? 'ElevenLabs did not accept that key. Using this device\'s voice.' : 'ElevenLabs voices are not switched on yet, so this is your device\'s own voice. The mouth is timed by estimate.';}
+ voiceNote();
+}
+function voiceNote() {
+ const c = $('voice').value, note = $('vnote'); note.className = 'note';
+ if (c.startsWith('sam:')) note.textContent = 'SAM runs inside the page, so he sounds the same on every device. The jaw follows SAM\'s first formant and the lips its second.';
+ else if (c.startsWith('el:')) note.textContent = S.elVia === 'key' ? 'ElevenLabs, on your own key. Each letter is timed.' : 'ElevenLabs. Each letter is timed, so the mouth follows the audio.';
+ else note.textContent = DEVICE + '\'s own voice. The browser will not share its sound, so the mouth is timed word by word.';
+ if (S.keyError) {note.className = 'note warn'; note.textContent = 'ElevenLabs did not accept that key.';}
 }
 function loadDeviceVoices() {if (!('speechSynthesis' in window)) return; S.devVoices = speechSynthesis.getVoices() || []; fillVoices();}
 
@@ -329,7 +398,17 @@ async function speak() {
  const text = $('text').value.replace(/\s+/g, ' ').trim().slice(0, MAXLEN);
  if (!text) {setStatus('Type something first.'); $('text').focus(); return;}
  setStatus(''); S.cancel = false; $('text').blur(); bringIntoView();
- const choice = $('voice').value; store.set('voice', choice);
+ const choice = $('voice').value; store.set('voice2', choice);
+ if (choice.startsWith('sam:')) {
+  const ac = audio(), r = samRender(text, SAM_VOICES.find(v => 'sam:' + v.id === choice) || SAM_VOICES[0]);
+  if (!r) {setStatus('SAM has no way to say that. He reads plain letters and numbers.', true); return;}
+  const ab = ac.createBuffer(1, r.audio.length, SAM_SR); ab.copyToChannel(r.audio, 0);
+  const src = ac.createBufferSource(); src.buffer = ab; src.connect(analyser);
+  const tl = buildTimeline(r.clean, r.align); tl.dur = Math.max(tl.dur, ab.duration);
+  const at = ac.currentTime + 0.06; src.start(at); src.onended = () => {if (S.speaking && S.speaking.src === src) finish();};
+  begin(tl, () => ac.currentTime - at, {src, heard: true, frames: r.frames});
+  return;
+ }
  if (choice.startsWith('el:')) {
   const ac = audio(); busy(true, 'Wait');
   try {
@@ -430,13 +509,13 @@ renderer.setAnimationLoop(() => {
   else if (t >= 0) {
    const i = charAt(tl, t + 0.05), amp = sp.heard ? loudness() : 0.75 + 0.25 * Math.sin(t * 23);
    const inside = t + 0.05 >= tl.t0[i] && t + 0.05 < tl.t1[i] + 0.06;
-   const v = inside ? VIS[tl.vis[i]] : VIS._; shout = tl.emph[i] ? 1 : 0;
-   const drive = sp.heard ? clamp(0.25 + amp * 1.1, 0, 1.25) : amp;
+   const v = sp.frames ? formantShape(sp.frames, t + 0.04) : inside ? VIS[tl.vis[i]] : VIS._; shout = tl.emph[i] ? 1 : 0;
+   const drive = sp.frames ? 1 : sp.heard ? clamp(0.25 + amp * 1.1, 0, 1.25) : amp;
    for (const k in v) tgt[k] += v[k] * (k === 'press' ? 1 : drive);
-   sp.jaw = Math.max(v.open || 0, (sp.jaw || 0) * Math.exp(-dt * 4.5)); if (!inside || tl.str[i] === ' ') sp.jaw *= Math.exp(-dt * 14);
-   if (inside && !v.press) tgt.open = Math.max(tgt.open, sp.jaw * 0.55 * drive);                 // the jaw does not shut between vowels
+   sp.jaw = Math.max(v.open || 0, (sp.jaw || 0) * Math.exp(-dt * 4.5)); if (!sp.frames && (!inside || tl.str[i] === ' ')) sp.jaw *= Math.exp(-dt * 14);
+   if ((inside || sp.frames) && !v.press) tgt.open = Math.max(tgt.open, sp.jaw * 0.55 * drive);                 // the jaw does not shut between vowels
    tgt.open *= G * (1 + 0.35 * shout); tgt.wide *= 1 + 0.6 * p; tgt.round *= 1 + 0.3 * p;
-   if (sp.heard && amp > 0.12 && inside) tgt.open = Math.max(tgt.open, amp * 0.16 * G);    // any sound at all parts the lips
+   if (sp.heard && !sp.frames && amp > 0.12 && inside) tgt.open = Math.max(tgt.open, amp * 0.16 * G);    // any sound at all parts the lips
    tgt.brows += (tl.ask[i] ? 0.9 : 0) + shout * 0.7 * (0.4 + p);
    talking = 1;
    if (inside && tl.wordStart[i] && sp.lastWord !== i) {            // each word nudges the head
@@ -500,10 +579,10 @@ $('text').addEventListener('keydown', e => {if (e.key === 'Enter' && !e.shiftKey
 goBtn.onclick = speak;
 $('key').value = store.get('key') || '';
 $('key').addEventListener('change', () => {store.set('key', ownKey() || null); S.keyError = false; fetchEleven();});
-$('voice').addEventListener('change', () => store.set('voice', $('voice').value));
+$('voice').addEventListener('change', () => {store.set('voice2', $('voice').value); voiceNote();});
 if ('speechSynthesis' in window) {loadDeviceVoices(); speechSynthesis.addEventListener('voiceschanged', loadDeviceVoices);}
 fetchEleven();
 $('text').value = QS.get('say') || ''; count();
 chooseTake(+(QS.get('take') || store.get('take') || 4));
 let fpsN = 0, fpsT = performance.now(); (function tick() {fpsN++; requestAnimationFrame(tick);})();
-window.RM = {fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
+window.RM = {samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
