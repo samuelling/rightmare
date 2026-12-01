@@ -492,7 +492,8 @@ function danceLayout() {
  const td = $('tondo').getBoundingClientRect(), st = document.querySelector('.stage').getBoundingClientRect(), cp = cap.getBoundingClientRect();
  const w = st.width, h = Math.max(120, cp.top - st.top);
  Object.assign(canvas.style, {left: (st.left - td.left) + 'px', top: (st.top - td.top) + 'px', width: w + 'px', height: h + 'px'});
- dance.lay = {W: w, H: h, hc: td.width * 0.83, dx: td.left + td.width / 2 - (st.left + w / 2), dy: td.top + td.height / 2 - (st.top + h / 2)};
+ const fr = document.querySelector('.frame').getBoundingClientRect(), keep = Math.min((fr.top - st.top) * 0.75, h * 0.2);        // leave the title alone if there is room
+ dance.lay = {W: w, H: h, keep, hc: td.width * 0.83, dx: td.left + td.width / 2 - (st.left + w / 2), dy: td.top + td.height / 2 - (st.top + h / 2)};
  resize();
 }
 function danceEnter() {$('tondo').classList.add('out'); scene.background = null; renderer.setClearColor(0x000000, 0); dish.visible = false; dancer.group.visible = true; look.yawT = 0; danceLayout();}
@@ -520,8 +521,8 @@ function danceTick(dt, T) {
  // camera: from exactly where the porthole had him, out to where the whole figure fits
  const s = lay.H / lay.hc, ppu = lay.hc / (2 * c[3] * HT), top = T.box.max.y + 0.06, mid = (top + r.ground) / 2;
  camL.set(c[0] - lay.dx / ppu, c[1] + lay.dy / ppu, c[2]); camP.set(camL.x, camL.y + 0.012 * s, c[2] + c[3] * s);
- const dd = Math.max(DANCE_FIT.h, top - r.ground + 0.12, DANCE_FIT.w / (lay.W / lay.H)) / (2 * HT);
- camL2.set(0, mid, fit.zb); camP2.set(0, mid + 0.03, fit.zb + dd);
+ const He = lay.H - lay.keep, dd = Math.max(DANCE_FIT.h, top - r.ground + 0.12, DANCE_FIT.w / (lay.W / He)) / (2 * HT) * (lay.H / He), up = lay.keep / 2 / (lay.H / (2 * dd * HT));
+ camL2.set(0, mid + up, fit.zb); camP2.set(0, mid + up + 0.03, fit.zb + dd);
  camera.position.lerpVectors(camP, camP2, e); camL.lerp(camL2, e); camera.lookAt(camL);
  return NOD;
 }
