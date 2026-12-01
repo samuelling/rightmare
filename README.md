@@ -27,6 +27,19 @@ Sing mode reads songs in the UltraStar `.txt` karaoke format (the format of Ultr
 - **Your own song:** choose an UltraStar `.txt`, and optionally the music file. With music, the recording plays and he mouths each syllable on its note, holding the vowel, with the loudness of the recording setting how far the jaw drops. Without music, SAM sings the notes. Files are read in the browser and are not uploaded anywhere.
 - High notes tip his chin and brows up.
 
+## Listen mode (live lip-sync)
+
+The third switch, **Listen**, drives the mouth from live sound instead of from text. Two sources:
+
+- **Your microphone.** He copies your mouth as you talk or sing. The mic turns off on Stop and whenever the page is hidden.
+- **A song from your device.** Any audio file the browser can decode. It plays locally; the mouth follows the singer.
+
+How it works (`listen.js`): every animation frame a 2048-sample block is band-limited to the voice range (180 Hz to 4.2 kHz), decimated to about 11 kHz, and fitted with a 12-pole linear-prediction filter (autocorrelation + Levinson-Durbin). The two lowest peaks of that filter's envelope are the vowel formants: F1 opens the jaw, F2 spreads or rounds the lips, the same mapping the SAM voice uses. A high zero-crossing rate means a hiss (s, sh, f), which bares the teeth instead.
+
+Picking the vocals out of a full mix uses the cheap studio trick, not a neural separator: lead vocals are almost always panned dead centre, so the analysis runs on mid, (L+R)/2, and is scaled down when the side, (L-R)/2, is as loud as the middle. Good with a clear lead vocal; a loud centred snare or guitar solo will still move his mouth. Playback of a file is delayed 70 ms so sound and mouth line up.
+
+Nothing is recorded, stored or uploaded in either source. For word-accurate singing, use Sing mode with an UltraStar file instead.
+
 ## The voice relay
 
 `relay/` is a small Cloudflare Worker that holds the ElevenLabs key. It speaks lines of up to 240 characters, only in ElevenLabs' stock voices (never voices cloned or designed on the account), a few lines per visitor per ten minutes, with a daily character ceiling. The limits are in `relay/wrangler.toml`. It does not store what people type.

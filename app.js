@@ -8,6 +8,7 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import SamJs from './vendor/sam.js?v=1';
 import './vendor/invisible-hands.js?v=1';
 import {parseUltraStar, layoutSong, samSing} from './karaoke.js?v=1';
+import {analyse, newState} from './listen.js?v=1';
 
 const QS = new URLSearchParams(location.search);
 const RELAY = (QS.get('relay') || 'https://rightmare-relay.samuelling.workers.dev').replace(/\/$/, '');
@@ -365,10 +366,11 @@ const cap = $('cap'), goBtn = $('go'), statusEl = $('status');
 const esc = s => s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
 function setStatus(t, warn) {statusEl.textContent = t || ''; statusEl.className = 'note' + (warn ? ' warn' : '');}
 let mode = 'say';
-function busy(b, label) {goBtn.classList.toggle('busy', b); goBtn.textContent = label || (b ? 'Stop' : mode === 'sing' ? 'Sing' : 'Speak');}
+function busy(b, label) {goBtn.classList.toggle('busy', b); goBtn.textContent = label || (b ? 'Stop' : mode === 'sing' ? 'Sing' : mode === 'listen' ? 'Listen' : 'Speak');}
 function stopSpeaking() {
  const sp = S.speaking; if (!sp) return; S.speaking = null;
  try {sp.src && sp.src.stop();} catch {}
+ if (sp.live) liveStop();
  if (sp.utter) {sp.utter.onend = sp.utter.onerror = null; try {speechSynthesis.cancel();} catch {}}
  after.t = 0; busy(false); showCaption(sp.tl, sp.tl.n, true);
 }
@@ -376,6 +378,7 @@ let capShown = -2;
 function showCaption(tl, i, done) {
  let a = 0, b = tl.n;
  if (tl.lines) {const L = tl.lines.find(l => i < l[1]) || tl.lines[tl.lines.length - 1]; if (L) [a, b] = L; while (a < b && /\s/.test(tl.str[a])) a++;}
+ if (done && tl.live) {capShown = -2; cap.innerHTML = '<span class="idle">He has stopped listening.</span>'; return;}
  if (done) {capShown = -2; cap.innerHTML = tl.lines ? `<span class="idle">♪ ${esc(tl.title || 'the end')}</span>` : esc(tl.str); cap.scrollTop = 0; return;}
  let j = a; if (i >= a) {j = Math.min(b, i + 1); while (j < b && !/\s/.test(tl.str[j])) j++;}
  const key = a * 100000 + j; if (key === capShown) return; capShown = key;
@@ -445,9 +448,63 @@ function songNote() {
 function setMode(m) {
  if (goBtn.classList.contains('busy')) {S.cancel = true; if (S.speaking) stopSpeaking();}
  mode = m; document.querySelectorAll('#mode button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
- $('sayBox').hidden = m !== 'say'; $('singBox').hidden = m !== 'sing'; $('sayRow').hidden = m !== 'say';
- $('stepLabel').textContent = m === 'sing' ? 'What he sings' : 'What he says'; busy(false); setStatus('');
+ $('sayBox').hidden = m !== 'say'; $('singBox').hidden = m !== 'sing'; $('listenBox').hidden = m !== 'listen'; $('sayRow').hidden = m !== 'say';
+ $('stepLabel').textContent = m === 'sing' ? 'What he sings' : m === 'listen' ? 'What he hears' : 'What he says'; busy(false); setStatus('');
 }
+
+/* ------------------------------------------------------------------ listening: lip-sync to live sound */
+const live = {st: newState(), aV: null, aS: null, td: null, tdS: null, nodes: [], stream: null};
+// what he listens through: a band of 180 to 4200 Hz, where voices live. For a stereo song, the middle (where the singer
+// usually is) goes to one analyser and the sides to another, so sound that is all at the sides can be discounted.
+function liveChain(ac, input, stereo) {
+ const sink = ac.createGain(); sink.gain.value = 0; sink.connect(ac.destination); live.nodes.push(sink);
+ const band = () => {const hp = ac.createBiquadFilter(), lp = ac.createBiquadFilter(), an = ac.createAnalyser(); hp.type = 'highpass'; hp.frequency.value = 180; lp.type = 'lowpass'; lp.frequency.value = 4200; an.fftSize = 2048; hp.connect(lp).connect(an).connect(sink); live.nodes.push(hp, lp, an); return {inp: hp, an};};
+ const g = v => {const n = ac.createGain(); n.gain.value = v; live.nodes.push(n); return n;};
+ const V = band(); live.aV = V.an; live.td = new Float32Array(2048); live.aS = null; live.st = newState();
+ if (!stereo) {input.connect(V.inp); return;}
+ const sp = ac.createChannelSplitter(2), Sd = band(), l1 = g(0.5), r1 = g(0.5), l2 = g(0.5), r2 = g(-0.5); live.nodes.push(sp);
+ input.connect(sp); sp.connect(l1, 0); sp.connect(r1, 1); l1.connect(V.inp); r1.connect(V.inp); sp.connect(l2, 0); sp.connect(r2, 1); l2.connect(Sd.inp); r2.connect(Sd.inp);
+ live.aS = Sd.an; live.tdS = new Float32Array(2048);
+}
+function liveStop() {
+ live.nodes.forEach(n => {try {n.disconnect();} catch {}}); live.nodes = []; live.aV = live.aS = null;
+ if (live.stream) {live.stream.getTracks().forEach(t => t.stop()); live.stream = null;}
+}
+function liveShape() {
+ if (!live.aV) return VIS._;
+ live.aV.getFloatTimeDomainData(live.td); if (live.aS) live.aS.getFloatTimeDomainData(live.tdS);
+ return analyse(live.td, ctx.sampleRate, live.st, live.aS ? live.tdS : null);
+}
+async function listen() {
+ if (goBtn.classList.contains('busy')) {S.cancel = true; if (S.speaking) stopSpeaking(); else busy(false); return;}
+ setStatus(''); S.cancel = false; bringIntoView();
+ const ac = audio(), tl = buildTimeline(' ', null); tl.t1[0] = 1e9; tl.dur = 1e9; tl.live = true;
+ try {
+  if ($('hearSrc').value === 'mic') {
+   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser will not share a microphone with the page.');
+   busy(true, 'Wait');
+   const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: true}});
+   if (S.cancel) {stream.getTracks().forEach(t => t.stop()); busy(false); return;}
+   live.stream = stream; const node = ac.createMediaStreamSource(stream); live.nodes.push(node); liveChain(ac, node, false);
+   const t0 = performance.now(); begin(tl, () => (performance.now() - t0) / 1000, {live: true, heard: true, mic: true});
+   cap.innerHTML = '<span class="idle">He is listening. Talk or sing at him.</span>';
+  } else {
+   const f = $('hearFile').files[0]; if (!f) {setStatus('Choose a song first.', true); return;}
+   busy(true, 'Wait');
+   const buf = await ac.decodeAudioData(await f.arrayBuffer()); if (S.cancel) {busy(false); return;}
+   const src = ac.createBufferSource(), hold = ac.createDelay(0.5); src.buffer = buf; hold.delayTime.value = 0.07;      // the sound waits 70 ms for the mouth
+   src.connect(hold).connect(analyser); live.nodes.push(hold); liveChain(ac, src, buf.numberOfChannels > 1);
+   const at = ac.currentTime + 0.08; src.start(at); src.onended = () => {if (S.speaking && S.speaking.src === src) finish();};
+   begin(tl, () => ac.currentTime - at, {src, live: true, heard: true});
+   cap.innerHTML = `<span class="idle">♪ ${esc(f.name.replace(/\.[^.]+$/, ''))}</span>`;
+  }
+ } catch (e) {liveStop(); busy(false); setStatus(e && e.name === 'NotAllowedError' ? 'He needs permission to use the microphone.' : e && e.name === 'EncodingError' ? 'That file is not audio he can read.' : (e && e.message) || 'That did not work.', true);}
+}
+function hearNote() {
+ const mic = $('hearSrc').value === 'mic'; $('hearOwn').hidden = mic;
+ $('hearNote').textContent = mic ? 'He copies your mouth as you talk or sing, a beat behind. Nothing is recorded or sent, and the mic goes off when you press Stop or leave the page.' : 'He picks the voice out of the middle of the mix and mouths along. Drums sometimes fool him. The file stays on this device.';
+}
+document.addEventListener('visibilitychange', () => {if (document.hidden && S.speaking && S.speaking.mic) stopSpeaking();});   // never listen from a hidden page
 
 async function speak() {
  if (goBtn.classList.contains('busy')) {S.cancel = true; if (S.pending) {S.pending.onend = S.pending.onerror = null; S.pending = null; try {speechSynthesis.cancel();} catch {}} if (S.speaking) stopSpeaking(); else busy(false); return;}
@@ -502,7 +559,7 @@ async function speak() {
 }
 const after = {t: 0};
 function bringIntoView() {const r = $('tondo').getBoundingClientRect(); if (r.top < -20 || r.bottom > innerHeight + 20) $('tondo').scrollIntoView({behavior: 'smooth', block: r.height > innerHeight * 0.9 ? 'start' : 'center'});}
-function finish() {const sp = S.speaking; if (!sp) return; S.speaking = null; busy(false); showCaption(sp.tl, sp.tl.n, true); after.t = 1.6;}
+function finish() {const sp = S.speaking; if (!sp) return; S.speaking = null; if (sp.live) liveStop(); busy(false); showCaption(sp.tl, sp.tl.n, true); after.t = 1.6;}
 
 /* ------------------------------------------------------------------ dials */
 const dial = (id, fmt) => {const el = $(id), out = $(id + 'O'); const up = () => {out.textContent = fmt(+el.value);}; el.addEventListener('input', up); up(); return () => +el.value;};
@@ -646,22 +703,22 @@ renderer.setAnimationLoop(() => {
   else if (t >= 0) {
    const i = charAt(tl, t + 0.05), amp = sp.heard ? loudness() : 0.75 + 0.25 * Math.sin(t * 23);
    const inside = t + 0.05 >= tl.t0[i] && t + 0.05 < tl.t1[i] + 0.06;
-   const v = sp.frames ? formantShape(sp.frames, t + 0.04) : inside ? VIS[tl.vis[i]] : VIS._; shout = tl.emph[i] ? 1 : 0;
-   const drive = sp.frames ? 1 : sp.heard ? clamp(0.25 + amp * 1.1, 0, 1.25) : amp;
+   const v = sp.live ? liveShape() : sp.frames ? formantShape(sp.frames, t + 0.04) : inside ? VIS[tl.vis[i]] : VIS._; shout = tl.emph[i] ? 1 : 0;
+   const drive = sp.live || sp.frames ? 1 : sp.heard ? clamp(0.25 + amp * 1.1, 0, 1.25) : amp;
    for (const k in v) tgt[k] += v[k] * (k === 'press' ? 1 : drive);
    sp.jaw = Math.max(v.open || 0, (sp.jaw || 0) * Math.exp(-dt * 4.5)); if (!sp.frames && (!inside || tl.str[i] === ' ')) sp.jaw *= Math.exp(-dt * 14);
    if ((inside || sp.frames) && !v.press) tgt.open = Math.max(tgt.open, sp.jaw * 0.55 * drive);                 // the jaw does not shut between vowels
    tgt.open *= G * (1 + 0.35 * shout); tgt.wide *= 1 + 0.6 * p; tgt.round *= 1 + 0.3 * p;
-   if (sp.heard && !sp.frames && amp > 0.12 && inside) tgt.open = Math.max(tgt.open, amp * 0.16 * G);    // any sound at all parts the lips
+   if (sp.heard && !sp.frames && !sp.live && amp > 0.12 && inside) tgt.open = Math.max(tgt.open, amp * 0.16 * G);    // any sound at all parts the lips
    tgt.brows += (tl.ask[i] ? 0.9 : 0) + shout * 0.7 * (0.4 + p);
-   talking = 1;
-   if (inside && tl.wordStart[i] && sp.lastWord !== i) {            // each word nudges the head
+   talking = sp.live ? clamp(live.st.level * 2.5) : 1;
+   if ((inside && tl.wordStart[i] && sp.lastWord !== i) || (sp.live && live.st.onset)) {            // each word nudges the head
     sp.lastWord = i; const a = tw * (0.5 + p) * (1 + shout);
     if (!tl.pitch) head.nodT = (2.2 + Math.random() * 3) * a; head.turnT = (Math.random() - 0.5) * 9 * a; head.tiltT = (Math.random() - 0.5) * 7 * a;
     if (Math.random() < 0.07 * p * tw + 0.1 * shout * p) {head.snap = 0.16; head.tiltT = (Math.random() < 0.5 ? -1 : 1) * (10 + 12 * p) * tw;}
    }
    if (tl.pitch) {head.nodT = -8 * tl.pitch[i] * tw * (0.5 + p) * (inside ? 1 : 0.5); if (inside) tgt.brows += Math.max(0, tl.pitch[i]) * 0.55;}   // high notes: chin up, brows up
-   showCaption(tl, inside ? i : i - 1);
+   if (!sp.live) showCaption(tl, inside ? i : i - 1);
   }
  } else {
   head.nodT *= 0.9; head.turnT *= 0.95; head.tiltT *= 0.95;
@@ -725,7 +782,9 @@ $('text').addEventListener('input', () => {              // he reads what you ar
  if (Math.random() < 0.4) microFlick('brows', rnd(0.1, 0.2), 0.1, 0.15, 0.5);
 });
 $('text').addEventListener('keydown', e => {if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {e.preventDefault(); speak();}});
-goBtn.onclick = () => (mode === 'sing' ? sing() : speak());
+goBtn.onclick = () => (mode === 'sing' ? sing() : mode === 'listen' ? listen() : speak());
+$('hearSrc').addEventListener('change', hearNote); hearNote();
+$('hearFile').addEventListener('change', () => {const f = $('hearFile').files[0]; $('hearFileName').textContent = f ? f.name : 'Choose a song'; $('hearFileName').parentElement.classList.toggle('set', !!f);});
 document.querySelectorAll('#mode button').forEach(b => b.onclick = () => setMode(b.dataset.m));
 $('song').addEventListener('change', songNote);
 for (const [inp, lab, empty] of [['ustxt', 'ustxtName', 'Song file (.txt)'], ['usaudio', 'usaudioName', 'Music (optional)']]) $(inp).addEventListener('change', () => {const f = $(inp).files[0]; $(lab).textContent = f ? f.name : empty; $(lab).parentElement.classList.toggle('set', !!f);});
@@ -781,4 +840,4 @@ if (hands) {
  if (new URLSearchParams(location.search).has('room')) $('workshop').open = true;
 }
 let fpsN = 0, fpsT = performance.now(); (function tick() {fpsN++; requestAnimationFrame(tick);})();
-window.RM = {sing, setMode, samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, life, lifeTick, hands, get cur() {return cur;}, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
+window.RM = {sing, setMode, listen, live, samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, life, lifeTick, hands, get cur() {return cur;}, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
