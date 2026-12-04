@@ -34,6 +34,14 @@ h1{flex:none;font-size:clamp(22px,6.4vw,44px);letter-spacing:.34em;text-indent:.
 .toggle{flex:none;font:600 11px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--dim);background:var(--pit);border:1px solid var(--line);border-radius:10px;padding:0 11px;cursor:pointer}
 .toggle[aria-pressed=true]{color:var(--ink);background:var(--gold);border-color:var(--gold)}
 .tondo svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+/* in season a wreath hangs round the frame (wreath.js); the frame shrinks a little so the wreath fits where the frame was */
+.tondo svg.wreath{inset:-10%;width:120%;height:120%}
+.tondo svg.lights{mix-blend-mode:screen}
+.festive .tondo{width:min(88%,476px)}
+@supports (width:1cqh){.festive .tondo{width:min(88cqw,88cqh,476px)}}
+.wreath .glows circle{animation:twinkle 1.6s ease-in-out infinite alternate}
+@keyframes twinkle{from{opacity:.3}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.wreath .glows circle{animation:none}}
 .tondo .shade{position:absolute;left:8.5%;top:8.5%;width:83%;height:83%;border-radius:50%;pointer-events:none;box-shadow:inset 0 0 0 2px rgba(0,0,0,.6),inset 0 18px 46px rgba(0,0,0,.75),inset 0 -8px 26px rgba(0,0,0,.45)}
 #load{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);font-style:italic;font-size:14px;pointer-events:none;transition:opacity .5s;text-align:center;padding:0 28%}
 .caption{flex:none;position:relative;height:2.7em;overflow:hidden;margin:6px auto 2px;text-align:center;font-size:16.5px;line-height:1.35;width:100%;max-width:30em;color:var(--bone)}
@@ -177,6 +185,6 @@ footer a{color:var(--gold)}
   The head is a sculpt of Sam Ling, built from video in <a href="https://linglab.org/scultera/">Scultera</a>; the four takes are its four attempts, worst to least bad. The mouth shapes are real frames from those videos (his yawn, his grin) pushed past where his face stopped. The default voice is SAM, a 1982 home-computer speech synthesizer (JavaScript port by Christian Schiffler); no voice here is Sam's own. In Sing mode SAM sings old public-domain songs from UltraStar karaoke files, or you can load your own; your files never leave your device. In Listen mode he lip-syncs to your microphone or to a song you choose; the sound is analysed in your browser and is not recorded or sent anywhere. He did not say whatever you just typed. <a href="https://linglab.org/scultera/#why">Why is this happening?</a>
  </footer>
 </main>
-<script type="module" src="./app.js?v=16"></script>
+<script type="module" src="./app.js?v=17"></script>
 </body>
 </html>

@@ -61,6 +61,12 @@ How it works (`dance.js`):
 - **The frame** is still the page's SVG ring. While he is out the canvas covers the page from the title to the caption, see-through; script moves the ring, and the same numbers say where the hole is in the body's own units, which is how his hands find the rim.
 - **The camera** starts exactly where the porthole had him (same pixels, bigger canvas) and pulls back until the whole figure fits. Moves get bigger when the song is loud.
 
+## In season
+
+In December a wreath hangs round the frame, with berries, a bow and a string of lights that twinkle (`wreath.js`, drawn as SVG from a fixed seed so it is the same wreath every time). During Hanukkah the lights are blue; the wreath also goes up for any day of Hanukkah that falls outside December. Hanukkah is worked out from the browser's own Hebrew calendar (eight days from 25 Kislev, starting at 4 pm the evening before), so there is no table of dates to keep up. The frame shrinks by about a tenth while the wreath is up so it fits where the frame was, and when he climbs out to dance the wreath goes with the frame.
+
+Test with `?season=xmas`, `?season=hanukkah`, `?season=none` or `?date=2027-12-25`.
+
 ## The voice relay
 
 `relay/` is a small Cloudflare Worker that holds the ElevenLabs key. It speaks lines of up to 240 characters, only in ElevenLabs' stock voices (never voices cloned or designed on the account), a few lines per visitor per ten minutes, with a daily character ceiling. The limits are in `relay/wrangler.toml`. It does not store what people type.

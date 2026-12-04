@@ -10,6 +10,7 @@ import './vendor/invisible-hands.js?v=1';
 import {parseUltraStar, layoutSong, samSing} from './karaoke.js?v=1';
 import {analyse, newState} from './listen.js?v=2';
 import {beatTrack, beatAt, makeDancer, mixSpec, DANCE_FIT, CRAWL} from './dance.js?v=2';
+import './wreath.js?v=1';                                        // hangs the wreath, in season, before anything below looks for the frame's parts
 
 const QS = new URLSearchParams(location.search);
 const RELAY = (QS.get('relay') || 'https://rightmare-relay.samuelling.workers.dev').replace(/\/$/, '');
@@ -493,7 +494,7 @@ function danceLayout() {
  const w = st.width, h = Math.max(120, cp.top - st.top);
  Object.assign(canvas.style, {left: (st.left - td.left) + 'px', top: (st.top - td.top) + 'px', width: w + 'px', height: h + 'px'});
  const fr = document.querySelector('.frame').getBoundingClientRect(), keep = Math.min((fr.top - st.top) * 0.75, h * 0.2);        // leave the title alone if there is room
- const dx = td.left + td.width / 2 - (st.left + w / 2), dy = td.top + td.height / 2 - (st.top + h / 2), rs = 0.44, rr = td.width / 2 * rs;
+ const dx = td.left + td.width / 2 - (st.left + w / 2), dy = td.top + td.height / 2 - (st.top + h / 2), rs = 0.44, rr = td.width / 2 * rs * (document.documentElement.dataset.season ? 1.14 : 1);   // a wreath makes the frame bigger
  // once he is out the frame hangs small in the top corner: tx, ty is how far it moves to get there
  dance.lay = {W: w, H: h, S: td.width, keep, hc: td.width * 0.83, dx, dy, rs, tx: -dx - w / 2 + Math.max(0.2 * w, rr + 6), ty: -dy - h / 2 + keep + rr + 4};
  resize();
