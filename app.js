@@ -1,4 +1,4 @@
-// Rightmare: a sculpted bust of Sam Ling says what you type.
+// Rightmare: a sculpted bust of Sam says what you type.
 // The mouth is driven by a handful of real frames from the Scultera clips (the yawn, the grin, the pucker),
 // blended per letter and pushed past where his face actually stopped.
 import * as THREE from 'three';
@@ -666,7 +666,7 @@ async function chooseTake(id) {
  if (loadingTake !== T.id) return;
  if (cur) cur.spin.visible = false; if (cur && cur !== T) bringIntoView(); cur = T; T.spin.visible = true; ld.style.opacity = 0; store.set('take', String(T.id));
  frameCam(T);
- $('inscr').textContent = `RIGHTMARE ✦ IT SAYS WHAT YOU TYPE ✦ S · LING · ${T.src} ✦ TAKE ${T.roman} ✦`;
+ $('inscr').textContent = `RIGHTMARE ✦ IT SAYS WHAT YOU TYPE ✦ SAM · ${T.src} ✦ TAKE ${T.roman} ✦`;
  document.querySelector('#finish [data-f=paint]').disabled = !T.hasPaint; setFinish(finishMode);
 }
 

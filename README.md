@@ -1,6 +1,6 @@
 # Rightmare
 
-Type a line and a sculpted bust of Sam Ling says it, in a round frame, with a mouth that opens further than his does.
+Type a line and a sculpted bust of Sam says it, in a round frame, with a mouth that opens further than his does.
 
 Live at https://linglab.org/rightmare/
 
