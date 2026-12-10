@@ -80,6 +80,9 @@ textarea{font:18px/1.3 var(--serif);height:88px;resize:none;flex:1;min-width:0}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
 .chips button,.ghost{font:12.5px var(--sans);color:var(--dim);background:transparent;border:1px solid var(--line);border-radius:999px;padding:6px 11px;cursor:pointer}
 .chips button:hover,.ghost:hover{color:var(--bone);border-color:var(--gold2)}
+.dongles{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font:14px var(--sans);color:var(--bone);--idg-violet:#8a2a14;--idg-cut:var(--pit)}
+.dongles h3{font:600 11px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--gold);margin:0 0 8px;display:flex;gap:6px;align-items:center}.dongles h3 a{color:inherit}
+.dongles .note{margin:0 0 10px}
 .count{font:12px var(--sans);color:var(--dim);margin-left:auto}
 .go{flex:none;width:92px;font:600 15px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:#1a0c06;background:linear-gradient(#e4be72,#b98a3c);border:0;border-radius:12px;padding:0 6px;cursor:pointer;box-shadow:0 6px 22px rgba(216,53,28,.25)}
 .go[disabled]{filter:grayscale(.7) brightness(.7);cursor:default}
@@ -158,6 +161,9 @@ footer a{color:var(--gold)}
   <h2><b>2</b> Whose voice</h2>
   <select id="voice" aria-label="Voice"></select>
   <p class="note" id="vnote"></p>
+  <div class="dongles"><h3><svg viewBox="0 0 32 32" width="16" height="16" aria-hidden="true"><g fill="currentColor"><rect x="9" y="11" width="14" height="13" rx="3"/><rect x="11.5" y="4" width="2.6" height="8" rx="1"/><rect x="17.9" y="4" width="2.6" height="8" rx="1"/></g></svg> Through <a href="https://linglab.org/invisibledongles/" target="_blank" rel="noopener">Invisible Dongles</a></h3>
+   <p class="note" id="dgNote">Loading the dongles…</p>
+   <div id="dongles"></div></div>
  </section>
 
  <section class="step">
@@ -185,6 +191,6 @@ footer a{color:var(--gold)}
   The head is a sculpt of Sam, built from video in <a href="https://linglab.org/scultera/">Scultera</a>; the four takes are its four attempts, worst to least bad. The mouth shapes are real frames from those videos (his yawn, his grin) pushed past where his face stopped. The default voice is SAM, a 1982 home-computer speech synthesizer (JavaScript port by Christian Schiffler); no voice here is Sam's own. In Sing mode SAM sings old public-domain songs from UltraStar karaoke files, or you can load your own; your files never leave your device. In Listen mode he lip-syncs to your microphone or to a song you choose; the sound is analysed in your browser and is not recorded or sent anywhere. He did not say whatever you just typed. <a href="https://linglab.org/scultera/#why">Why is this happening?</a>
  </footer>
 </main>
-<script type="module" src="./app.js?v=18"></script>
+<script type="module" src="./app.js?v=19"></script>
 </body>
 </html>

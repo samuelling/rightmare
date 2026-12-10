@@ -283,16 +283,18 @@ function formantShape(fr, t) {
 }
 
 /* ------------------------------------------------------------------ audio */
-let ctx = null, analyser = null, dryG = null, wetG = null, shifter = null, tdBuf = null;
+let ctx = null, analyser = null, dryG = null, wetG = null, shifter = null, tdBuf = null, voiceOut = null, dgChain = null;
 function audio() {
  if (!ctx) {
   ctx = new (window.AudioContext || window.webkitAudioContext)();
   analyser = ctx.createAnalyser(); analyser.fftSize = 1024; tdBuf = new Float32Array(analyser.fftSize);
   dryG = ctx.createGain(); wetG = ctx.createGain(); wetG.gain.value = 0; if (QS.has('quiet')) dryG.gain.value = 0;
-  analyser.connect(dryG).connect(ctx.destination);
+  voiceOut = ctx.createGain();               // everything he says or sings meets here, then goes through the dongles
+  analyser.connect(dryG).connect(voiceOut);
   shifter = pitchDown(ctx, 0.62);            // about eight semitones down
   const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
-  analyser.connect(shifter.input); shifter.output.connect(lp).connect(wetG).connect(ctx.destination);
+  analyser.connect(shifter.input); shifter.output.connect(lp).connect(wetG).connect(voiceOut);
+  if (dgChain) dgChain.connect(ctx, voiceOut, ctx.destination); else voiceOut.connect(ctx.destination);
  }
  if (ctx.state === 'suspended') ctx.resume();
  return ctx;
@@ -890,7 +892,31 @@ function slider(id, lo, hi, label) {          // a Workshop slider, as a knob ot
  const el = $(id);
  return {id, label, get: () => unlin(+el.value, lo, hi), set: v => {el.value = Math.round(lin(v, lo, hi)); el.dispatchEvent(new Event('input'));}};
 }
-const hands = globalThis.InvisibleHands ? InvisibleHands.create({
+/* ------------------------------------------------------------------ Invisible Dongles: his voice through other apps' sound */
+// Sealed dongles from the Invisible Dongles site (same origin on linglab.org; ?dongles=<base> to point elsewhere).
+// The mouth reads the voice before the chain, so it keeps its timing whatever the dongles do to the sound.
+const DG_BASE = new URL(QS.get('dongles') || '/invisibledongles/', location.href).href;
+const DG_OFFER = [['crest', 'Adult, narrow'], ['pitch', 'Deep'], ['vocoder', 'Low drone'], ['scratch', 'Hands off']];
+const addScript = src => new Promise((ok, no) => {const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s);});
+const dgLoad = Promise.race([
+ (async () => {
+  if (!globalThis.InvisibleDongles) await addScript(DG_BASE + 'invisible-dongles.js');
+  return Promise.all(DG_OFFER.map(([id, pre]) => InvisibleDongles.load(null, `${DG_BASE}dongles/${id}/dongle.json`, {preset: pre, sealedOnly: true})));
+ })(),
+ new Promise((_, no) => setTimeout(() => no(new Error('dongles took too long')), 8000)),
+]).catch(err => {console.warn('dongles', err); $('dgNote').textContent = 'The dongles did not load. He sounds as he always does.'; return [];});
+
+let hands = null;
+dgLoad.then(ds => {
+ startHands(ds);
+ if (!ds.length) return;
+ const fx = (QS.get('fx') ?? store.get('fx') ?? '').split(',').filter(Boolean);
+ dgChain = InvisibleDongles.chain({dongles: ds, order: fx, empty: 'pass', label: 'What his voice goes through', hands, onchange: o => store.set('fx', o.join(','))});
+ $('dongles').append(dgChain.el); $('dgNote').textContent = 'Plug his voice into sound engines from other apps, in any order. They change what you hear, not how his mouth moves. Not for the device\'s own voices, which the browser keeps to itself.';
+ if (ctx) {try {voiceOut.disconnect(ctx.destination);} catch {} dgChain.connect(ctx, voiceOut, ctx.destination);}
+});
+function startHands(ds) {
+hands = globalThis.InvisibleHands ? InvisibleHands.create({
  app: 'rightmare', name: 'Rightmare',
  params: [
   slider('poss', 0, 100, 'Possession'), slider('gape', 50, 200, 'Jaw travel'), slider('glow', 0, 200, 'Throat light'),
@@ -900,6 +926,7 @@ const hands = globalThis.InvisibleHands ? InvisibleHands.create({
   {id: 'grin', label: 'Grin', kind: 'trig', get: () => 0, set: v => {if (v > 0.5 && emote.grin <= 0) emote.grin = 2.4;}},
   {id: 'blink', label: 'Blink', kind: 'trig', get: () => 0, set: v => {if (v > 0.5 && blink.t < 0) {blink.t = 0; blink.dur = 0.2; blink.amp = 1;}}},
   {id: 'stare', label: 'Stare', kind: 'trig', get: () => 0, set: v => {if (v > 0.5 && life.stare <= 0) {life.stare = 7; blink.next = 99;}}},
+  ...ds.flatMap(d => d.handsParams()),
  ],
  outs: [
   {id: 'mouth', label: 'Mouth open', get: () => clamp(Wt.open / 1.4)},
@@ -920,5 +947,6 @@ if (hands) {
  box.append(h, hands.panel()); $('workshop').append(box);
  if (new URLSearchParams(location.search).has('room')) $('workshop').open = true;
 }
+}
 let fpsN = 0, fpsT = performance.now(); (function tick() {fpsN++; requestAnimationFrame(tick);})();
-window.RM = {sing, setMode, listen, live, dance, dancer, camera, samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, life, lifeTick, hands, get cur() {return cur;}, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};
+window.RM = {sing, setMode, listen, live, dance, dancer, camera, samRender, formantShape, SAM_VOICES, fps() {const n = fpsN / ((performance.now() - fpsT) / 1000); fpsN = 0; fpsT = performance.now(); return Math.round(n);}, TAKES, scene, speak, say(t) {$('text').value = t; count(); return speak();}, take: chooseTake, emote, life, lifeTick, get hands() {return hands;}, get dongles() {return dgChain;}, dgLoad, get audio() {return {ctx, voiceOut};}, get cur() {return cur;}, weights: Wt, state: S, yaw(d) {look.yawT = d; look.idle = -1e9;}, buildTimeline, visemes};

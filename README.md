@@ -18,6 +18,10 @@ Live at https://linglab.org/rightmare/
 
 Rightmare has [Invisible Hands](https://linglab.org/invisiblehands/) in it (`vendor/invisible-hands.js`; the panel is at the bottom of the Workshop). Anyone in the same room can turn Possession, Jaw travel, Throat light, Head twitch and Voice from below, turn his head, and make him yawn, grin, blink or stare. He publishes four outputs others can plug in: Mouth open, Grin, Speaking, and Eyes (left to right). Nothing that speaks, loads a take, or touches the ElevenLabs key is exposed. `?room=<code>` joins a room and opens the Workshop.
 
+## Invisible Dongles
+
+Under **Whose voice**, his voice can go through sealed [Invisible Dongles](https://linglab.org/invisibledongles/) from other apps: Jan's dinosaur crest, the newsroom pitch shifter, the robot voice, and the scratcher, in any order (← → × on each, + to add). They load from `/invisibledongles/` on the same site (`?dongles=<base>` points elsewhere), only sealed ones are accepted, and if they don't load he sounds as before. Everything he says, sings or plays in Listen mode meets in one bus (`voiceOut`) after the Voice-from-below mix and goes through the chain; the mouth reads the sound before the chain, so its timing doesn't change. The device's own voices never reach Web Audio, so they skip the chain. The order is remembered in the browser; `?fx=crest,pitch` sets it in a link. The dongles' knobs are on Invisible Hands as `crest-…`, `pitch-…`, `vocoder-…`, `scratch-…`.
+
 ## Sing mode (horror karaoke)
 
 Sing mode reads songs in the UltraStar `.txt` karaoke format (the format of UltraStar Deluxe, Vocaluxe and Performous: one line per note with a start beat, a length, a pitch and a syllable). `karaoke.js` holds the parser and the singer.
